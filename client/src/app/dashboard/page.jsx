@@ -26,7 +26,8 @@ import {
   syncCrmStoreWithBackendApi,
   resolveEffectiveAssignee,
   isAdminUser,
-  getSubordinateUsers
+  getSubordinateUsers,
+  formatDateDMY
 } from '../../utils/crmStore';
 import {
   Users, ShieldCheck, Kanban, CheckCircle2, TrendingUp,
@@ -82,7 +83,7 @@ export default function DashboardPage() {
 
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
   const formattedDateStr = useMemo(
-    () => new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }),
+    () => new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
     []
   );
 
@@ -625,12 +626,12 @@ export default function DashboardPage() {
                               <span className="inq-vip-pill">{fup.inquiryNo || '#INQ-0000'}</span>
                               {eff.isExpired && (
                                 <span className="revert-vip-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                                  <RotateCcw size={11} /> Reverted to {eff.assignedTo} (Expired {eff.expiryDate})
+                                  <RotateCcw size={11} /> Reverted to {eff.assignedTo} (Expired {formatDateDMY(eff.expiryDate)})
                                 </span>
                               )}
                               {!eff.isExpired && fup.assignedUntilDate && (
                                 <span className="temp-vip-pill" style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                                  <Clock size={11} /> Temp Until {fup.assignedUntilDate}
+                                  <Clock size={11} /> Temp Until {formatDateDMY(fup.assignedUntilDate)}
                                 </span>
                               )}
                             </div>
@@ -638,7 +639,7 @@ export default function DashboardPage() {
 
                           <div className={`date-vip-badge ${isOverdue ? 'overdue' : ''}`}>
                             <Clock size={13} />
-                            <span>{fup.nextFollowupDate}</span>
+                            <span>{formatDateDMY(fup.nextFollowupDate)}</span>
                           </div>
                         </div>
 
@@ -673,7 +674,7 @@ export default function DashboardPage() {
                         {/* BOTTOM ROW: Meta Information & Action Buttons */}
                         <div className="fup-vip-bottom">
                           <div className="meta-pills-row">
-                            <span className="meta-pill"><Calendar size={12} /> {fup.followupDate}</span>
+                            <span className="meta-pill"><Calendar size={12} /> {formatDateDMY(fup.followupDate)}</span>
                             <span className="meta-pill"><Phone size={12} /> {fup.followupType || 'Telephonic'}</span>
                             <span className="meta-pill assigned-pill"><User size={12} /> Assigned: <strong>{eff.assignedTo || fup.assignedTo || 'Staff'}</strong></span>
                           </div>
@@ -789,7 +790,7 @@ export default function DashboardPage() {
 
                       {/* Sub Meta Info */}
                       <div className="todo-meta-sub">
-                        <span><Calendar size={13} /> {task.dueDate || todayStr}</span>
+                        <span><Calendar size={13} /> {formatDateDMY(task.dueDate || todayStr)}</span>
                         {task.dueTime && (
                           <>
                             <span>•</span>

@@ -6,6 +6,8 @@ import Header from '../../components/layout/Header';
 import LeadCustomerModal from '../../components/customers/LeadCustomerModal';
 import ManageFollowUpModal from '../../components/customers/ManageFollowUpModal';
 import ProFilterDropdown from '../../components/common/ProFilterDropdown';
+import DateInputDMY from '../../components/common/DateInputDMY';
+import ExpandableNote from '../../components/common/ExpandableNote';
 import useBodyScrollLock from '../../hooks/useBodyScrollLock';
 import { useAuth } from '../../context/AuthContext';
 import { userService } from '../../services/user.service';
@@ -23,7 +25,8 @@ import {
   syncCrmStoreWithBackendApi,
   getNextInquiryNo,
   matchExecutiveFilter,
-  isAdminUser
+  isAdminUser,
+  formatDateDMY
 } from '../../utils/crmStore';
 import {
   PhoneCall,
@@ -85,6 +88,12 @@ const FollowUpTableRow = React.memo(function FollowUpTableRow({
         .slice(0, 2)
     : 'C';
 
+  const rawStatus = String(f.status || '').toLowerCase();
+  const rawLeadStatus = String(f.leadStatus || '').toLowerCase();
+  const isWon = rawLeadStatus === 'deal done' || rawLeadStatus === 'won' || rawStatus === 'won' || /deal\s*(closed|done|won)/i.test(f.notes || '');
+  const isLost = rawLeadStatus === 'deal cancelled' || rawLeadStatus === 'lost' || rawStatus === 'lost' || /deal\s*(cancelled|lost)/i.test(f.notes || '');
+  const isCold = rawLeadStatus.includes('cold') || /cold\s*lead/i.test(f.notes || '');
+
   const eff = resolveEffectiveAssignee(f, todayStr);
 
   return (
@@ -115,31 +124,50 @@ const FollowUpTableRow = React.memo(function FollowUpTableRow({
       <td>
         <div className="date-badge">
           <Calendar size={13} className="dt-icon" />
-          <span>{f.followupDate}</span>
+          <span>{formatDateDMY(f.followupDate)}</span>
         </div>
       </td>
 
       {/* STATUS */}
       <td>
         <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
-          {f.status === 'Active' ? (
-            <span className="status-badge-active">
-              <span className="dot-green" /> Active
+          {isWon ? (
+            <span className="status-badge-won">
+              <CheckCircle2 size={12} /> Won
             </span>
+          ) : isLost ? (
+            <span className="status-badge-lost">
+              <XCircle size={12} /> Lost
+            </span>
+          ) : isCold && f.status !== 'Active' ? (
+            <span className="status-badge-cold">
+              <Snowflake size={12} /> Cold Lead
+            </span>
+          ) : f.status === 'Active' ? (
+            <>
+              <span className="status-badge-active">
+                <span className="dot-green" /> Active
+              </span>
+              {f.leadStatus && (
+                <span className={`lead-status-pill st-${(f.leadStatus || '').toLowerCase().replace(/\s+/g, '-')}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  {f.leadStatus === 'Hot' ? <><Flame size={11} /> Hot Lead</> :
+                   f.leadStatus === 'Warm' ? <><Zap size={11} /> Warm Lead</> :
+                   f.leadStatus === 'Prospect' ? <><Lightbulb size={11} /> Prospect</> :
+                   f.leadStatus === 'Cold' ? <><Snowflake size={11} /> Cold Lead</> : f.leadStatus}
+                </span>
+              )}
+            </>
           ) : (
-            <span className="status-badge-closed">
-              <span className="dot-red" /> No FollowUp
-            </span>
-          )}
-          {f.leadStatus && (
-            <span className={`lead-status-pill st-${(f.leadStatus || '').toLowerCase().replace(/\s+/g, '-')}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-              {f.leadStatus === 'Hot' ? <><Flame size={11} /> Hot Lead</> :
-               f.leadStatus === 'Warm' ? <><Zap size={11} /> Warm Lead</> :
-               f.leadStatus === 'Prospect' ? <><Lightbulb size={11} /> Prospect</> :
-               f.leadStatus === 'Cold' ? <><Snowflake size={11} /> Cold Lead</> :
-               f.leadStatus === 'Deal Done' ? <><CheckCircle2 size={11} /> Won</> :
-               f.leadStatus === 'Deal Cancelled' ? <><XCircle size={11} /> Lost</> : f.leadStatus}
-            </span>
+            <>
+              <span className="status-badge-closed">
+                <span className="dot-red" /> No FollowUp
+              </span>
+              {f.leadStatus && (
+                <span className={`lead-status-pill st-${(f.leadStatus || '').toLowerCase().replace(/\s+/g, '-')}`} style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                  {f.leadStatus}
+                </span>
+              )}
+            </>
           )}
         </div>
       </td>
@@ -163,12 +191,12 @@ const FollowUpTableRow = React.memo(function FollowUpTableRow({
               <span>Exec: <strong>{eff.assignedTo || f.assignedTo || 'Staff'}</strong></span>
               {eff.isExpired && (
                 <span style={{ color: '#DC2626', fontWeight: 600, fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                  <RotateCcw size={11} /> Reverted to {eff.assignedTo} (Expired {eff.expiryDate})
+                  <RotateCcw size={11} /> Reverted to {eff.assignedTo} (Expired {formatDateDMY(eff.expiryDate)})
                 </span>
               )}
               {!eff.isExpired && f.assignedUntilDate && (
                 <span style={{ color: '#7C3AED', fontWeight: 600, fontSize: '0.74rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                  <Clock size={11} /> Temp Assigned Until: {f.assignedUntilDate}
+                  <Clock size={11} /> Temp Assigned Until: {formatDateDMY(f.assignedUntilDate)}
                 </span>
               )}
             </div>
@@ -191,7 +219,7 @@ const FollowUpTableRow = React.memo(function FollowUpTableRow({
         {f.nextFollowupDate && f.nextFollowupDate !== '—' ? (
           <div className={`next-fup-pill ${isOverdue ? 'overdue-glow' : ''}`}>
             <Clock size={12} />
-            <span>{f.nextFollowupDate}</span>
+            <span>{formatDateDMY(f.nextFollowupDate)}</span>
           </div>
         ) : (
           <span className="dash-text">—</span>
@@ -200,13 +228,7 @@ const FollowUpTableRow = React.memo(function FollowUpTableRow({
 
       {/* NOTES */}
       <td className="fup-td-notes">
-        {f.notes ? (
-          <div className="notes-bubble" title={f.notes}>
-            "{f.notes}"
-          </div>
-        ) : (
-          <span className="dash-text">—</span>
-        )}
+        <ExpandableNote text={f.notes} maxChars={95} />
       </td>
 
       {/* LEAD / INQUIRY NO */}
@@ -573,13 +595,18 @@ export default function FollowupsPage() {
     const leadsMap = new Map();
     for (const l of allLeads) {
       const comp = (l.company || l.companyName || '').trim();
-      if (!comp) continue;
+      if (!comp || comp === 'Enterprise Account') continue;
       if (l.id) leadsMap.set(String(l.id), comp);
       if (l._id) leadsMap.set(String(l._id), comp);
-      if (l.inquiryNo) leadsMap.set(String(l.inquiryNo).trim().toLowerCase(), comp);
-      if (l.phone) leadsMap.set(String(l.phone).replace(/\D/g, ''), comp);
-      if (l.customerName) leadsMap.set(String(l.customerName).trim().toLowerCase(), comp);
-      if (l.name) leadsMap.set(String(l.name).trim().toLowerCase(), comp);
+      const cleanLeadInq = String(l.inquiryNo || '').trim().toLowerCase();
+      if (cleanLeadInq && cleanLeadInq !== '#inq-0000' && cleanLeadInq !== 'inq-0000') {
+        leadsMap.set(`inq_${cleanLeadInq}`, comp);
+      }
+      const cleanLeadPhone = String(l.phone || l.primaryContact || '').replace(/\D/g, '');
+      const cleanCust = String(l.customerName || l.contactPerson || l.name || '').trim().toLowerCase();
+      if (cleanLeadPhone && cleanLeadPhone.length === 10 && cleanCust) {
+        leadsMap.set(`ph_${cleanLeadPhone}_${cleanCust}`, comp);
+      }
     }
 
     // Defensive Deduplication: Collapse multiple records for the exact same unique lead into 1 row
@@ -590,23 +617,50 @@ export default function FollowupsPage() {
       const cleanLeadId = String(item.leadId || '').trim();
       const isValidLeadId = cleanLeadId && !cleanLeadId.startsWith('lead-') && cleanLeadId !== 'null' && cleanLeadId !== 'undefined';
       const cleanMongoId = String(item._id || (item.id && !String(item.id).startsWith('fup-') ? item.id : '')).trim();
+      const cleanPhone = String(item.phone || '').replace(/\D/g, '');
+      const hasValidPhone = cleanPhone.length === 10;
+      const cleanCust = String(item.customerName || item.contactPerson || '').trim().toLowerCase();
 
-      const key = cleanMongoId
-        ? `mongo_${cleanMongoId}`
+      // Anchor to valid Inquiry Number or valid LeadId first so duplicates for the exact same lead collapse
+      const key = isValidInq
+        ? `inq_${rawInq.toLowerCase()}`
         : (isValidLeadId
           ? `lead_${cleanLeadId}`
-          : (isValidInq
-            ? `inq_${rawInq.toLowerCase()}`
-            : `id_${item.id || Math.random().toString(36).substring(2, 9)}`));
+          : (cleanMongoId
+            ? `mongo_${cleanMongoId}`
+            : (hasValidPhone && cleanCust
+              ? `phone_${cleanPhone}_${cleanCust}`
+              : `id_${item.id || item._id || Math.random().toString(36).substring(2, 9)}`)));
 
       if (!uniqueMap.has(key)) {
-        uniqueMap.set(key, item);
+        uniqueMap.set(key, { ...item });
       } else {
         const existing = uniqueMap.get(key);
-        // Prefer the record that has a real MongoDB _id
-        if (item._id && !existing._id) {
-          uniqueMap.set(key, { ...existing, ...item });
+        const isItemNewer = item.followupDate && (!existing.followupDate || item.followupDate >= existing.followupDate);
+        const resolvedLeadStatus = (item.leadStatus && item.leadStatus.toLowerCase() !== 'warm')
+          ? item.leadStatus
+          : (existing.leadStatus || item.leadStatus);
+        const mergedObj = {
+          ...existing,
+          ...(isItemNewer ? item : {}),
+          _id: (existing._id && !String(existing._id).startsWith('fup-')) ? existing._id : (item._id || existing._id),
+          id: (existing._id && !String(existing._id).startsWith('fup-')) ? existing._id : (item._id || existing._id || existing.id || item.id),
+          leadId: (existing.leadId && !String(existing.leadId).startsWith('lead-')) ? existing.leadId : (item.leadId || existing.leadId),
+          leadStatus: resolvedLeadStatus,
+          company: (item.company && item.company !== 'Enterprise Account') ? item.company : (existing.company || item.company),
+          notes: (isItemNewer && item.notes) ? item.notes : (existing.notes || item.notes)
+        };
+        // Merge histories
+        if (Array.isArray(item.history) || Array.isArray(existing.history)) {
+          const combined = [...(item.history || []), ...(existing.history || [])];
+          const hMap = new Map();
+          for (const h of combined) {
+            const hKey = h.id || h._id || `${h.followupDate}_${h.notes}`;
+            if (!hMap.has(hKey)) hMap.set(hKey, h);
+          }
+          mergedObj.history = Array.from(hMap.values());
         }
+        uniqueMap.set(key, mergedObj);
       }
     }
     const deduplicatedList = Array.from(uniqueMap.values());
@@ -619,17 +673,18 @@ export default function FollowupsPage() {
 
       const cleanPhone = String(f.phone || '').replace(/\D/g, '');
       const cleanCust = String(f.customerName || '').trim().toLowerCase();
-      const cleanInq = String(f.inquiryNo || '').trim().toLowerCase();
       const cleanLeadId = String(f.leadId || '');
       const cleanId = String(f._id || f.id || '');
+      const rawInq = String(f.inquiryNo || '').trim().toLowerCase();
 
-      const resolvedCompany = f.company ||
-        (cleanLeadId && leadsMap.get(cleanLeadId)) ||
-        (cleanInq && leadsMap.get(cleanInq)) ||
-        (cleanPhone && leadsMap.get(cleanPhone)) ||
-        (cleanCust && leadsMap.get(cleanCust)) ||
-        (cleanId && leadsMap.get(cleanId)) ||
-        '';
+      const resolvedCompany = (f.company && f.company !== 'Enterprise Account')
+        ? f.company
+        : ((cleanLeadId && leadsMap.get(cleanLeadId)) ||
+           (cleanId && leadsMap.get(cleanId)) ||
+           (rawInq && leadsMap.get(`inq_${rawInq}`)) ||
+           (cleanPhone && cleanCust && leadsMap.get(`ph_${cleanPhone}_${cleanCust}`)) ||
+           f.company ||
+           '');
 
       const isClosed = (
         rawStatus === 'no followup' ||
@@ -939,9 +994,9 @@ export default function FollowupsPage() {
       `"${f.customerName || ''}"`,
       `"${f.company || ''}"`,
       `"${f.phone || ''}"`,
-      `"${f.followupDate || ''}"`,
+      `"${formatDateDMY(f.followupDate)}"`,
       `"${f.status || ''}"`,
-      `"${f.nextFollowupDate || ''}"`,
+      `"${formatDateDMY(f.nextFollowupDate)}"`,
       `"${f.assignedTo || ''}"`,
       `"${f.followupType || ''}"`,
       `"${(f.notes || '').replace(/"/g, '""')}"`,
@@ -1495,9 +1550,23 @@ export default function FollowupsPage() {
                         <span className="type-pill-badge">
                           <Phone size={11} /> {item.followupType || 'Telephonic'}
                         </span>
-                        <span className={item.status === 'Active' ? 'status-badge-active' : 'status-badge-closed'}>
-                          {item.status}
-                        </span>
+                        {(() => {
+                          const rStatus = String(item.status || '').toLowerCase();
+                          const rLead = String(item.leadStatus || '').toLowerCase();
+                          const isWonItem = rLead === 'deal done' || rLead === 'won' || rStatus === 'won' || /deal\s*(closed|done|won)/i.test(item.notes || '');
+                          const isLostItem = rLead === 'deal cancelled' || rLead === 'lost' || rStatus === 'lost' || /deal\s*(cancelled|lost)/i.test(item.notes || '');
+                          if (isWonItem) {
+                            return <span className="status-badge-won"><CheckCircle2 size={11} /> Won</span>;
+                          }
+                          if (isLostItem) {
+                            return <span className="status-badge-lost"><XCircle size={11} /> Lost</span>;
+                          }
+                          return (
+                            <span className={item.status === 'Active' ? 'status-badge-active' : 'status-badge-closed'}>
+                              {item.status}
+                            </span>
+                          );
+                        })()}
                       </div>
 
                       <div className="cust-primary-company" style={{ fontSize: '1.02rem' }} title={item.company || item.customerName}>
@@ -1516,9 +1585,7 @@ export default function FollowupsPage() {
                         <Phone size={12} style={{ color: '#2563EB' }} /> <a href={`tel:${item.phone}`} style={{ color: '#2563EB', textDecoration: 'none', fontWeight: 600 }}>{item.phone}</a> | Exec: {item.assignedTo || 'Unassigned'}
                       </div>
 
-                      <div className="notes-bubble" style={{ maxWidth: '100%' }}>
-                        "{item.notes}"
-                      </div>
+                      <ExpandableNote text={item.notes} maxChars={95} style={{ maxWidth: '100%' }} />
 
                       <div style={{ display: 'flex', gap: '8px', marginTop: '6px' }}>
                         <button
@@ -1680,7 +1747,7 @@ export default function FollowupsPage() {
                               </span>
                             </td>
                             <td>{r.followupType}</td>
-                            <td>{r.nextFollowupDate}</td>
+                            <td>{formatDateDMY(r.nextFollowupDate)}</td>
                             <td>{r.assignedTo}</td>
                             <td>
                               {r.isColdOrClosed ? (
@@ -1878,8 +1945,7 @@ export default function FollowupsPage() {
               <div className="form-grid-2">
                 <div className="form-group">
                   <label className="form-label">Followup Date *</label>
-                  <input
-                    type="date"
+                  <DateInputDMY
                     required
                     value={activityForm.followupDate}
                     onChange={(e) =>
@@ -1891,8 +1957,7 @@ export default function FollowupsPage() {
 
                 <div className="form-group">
                   <label className="form-label">Next Scheduled Date</label>
-                  <input
-                    type="date"
+                  <DateInputDMY
                     min={todayStr}
                     value={activityForm.nextFollowupDate}
                     onChange={(e) =>

@@ -5,8 +5,8 @@ import Sidebar from '../../components/layout/Sidebar';
 import Header from '../../components/layout/Header';
 import LeadCustomerModal from '../../components/customers/LeadCustomerModal';
 import { useAuth } from '../../context/AuthContext';
+import { getStoredLeads, saveLead, createOrUpdateFollowupThreadFromLead, filterByRole, clearCrmStoreCache, formatDateDMY } from '../../utils/crmStore';
 import { userService } from '../../services/user.service';
-import { getStoredLeads, saveLead, createOrUpdateFollowupThreadFromLead, filterByRole, clearCrmStoreCache } from '../../utils/crmStore';
 import {
   Kanban,
   Plus,
@@ -20,7 +20,6 @@ import {
   UserPlus,
   CheckCircle2,
   Clock,
-  XCheck,
   X,
   Flame,
   Snowflake,
@@ -237,7 +236,7 @@ export default function LeadsPage() {
                       {l.nextFollowupDate && l.nextFollowupDate !== '—' && (
                         <div className="fup-remind-tag">
                           <Clock size={12} />
-                          <span>Followup: {l.nextFollowupDate} ({l.followupType || 'Telephonic'})</span>
+                          <span>Followup: {formatDateDMY(l.nextFollowupDate)} ({l.followupType || 'Telephonic'})</span>
                         </div>
                       )}
 

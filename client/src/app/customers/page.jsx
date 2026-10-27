@@ -8,7 +8,7 @@ import ManageFollowUpModal from '../../components/customers/ManageFollowUpModal'
 import TransferLeadModal from '../../components/customers/TransferLeadModal';
 import { useAuth } from '../../context/AuthContext';
 import { userService } from '../../services/user.service';
-import { getStoredLeads, getStoredFollowups, saveLead, updateLead, deleteLead, transferLead, bulkTransferLeads, filterByRole, getSubordinateUsers, isAdminUser, syncCrmStoreWithBackendApi } from '../../utils/crmStore';
+import { getStoredLeads, getStoredFollowups, saveLead, updateLead, deleteLead, transferLead, bulkTransferLeads, filterByRole, getSubordinateUsers, isAdminUser, syncCrmStoreWithBackendApi, formatDateDMY } from '../../utils/crmStore';
 import {
   Users, User, Plus, Search, Mail, Phone, Building2, Trash2, Edit,
   CheckCircle, CheckCircle2, Sparkles, Filter, RefreshCw, X, Hash, MapPin,
@@ -330,7 +330,7 @@ const CustomerCard = React.memo(function CustomerCard({
             <div className="cp-back-grid">
               <div className="cp-back-item">
                 <span className="cp-back-lbl"><Calendar size={12} /> REMINDER DATE</span>
-                <span className="cp-back-val">{dynamicNextDate}</span>
+                <span className="cp-back-val">{formatDateDMY(dynamicNextDate)}</span>
               </div>
               <div className="cp-back-item">
                 <span className="cp-back-lbl"><Clock size={12} /> PREFERRED TIME</span>

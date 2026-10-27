@@ -12,7 +12,8 @@ import {
   calculateRunningBalanceEntries,
   saveLead,
   getDealRevenueSplit,
-  syncCrmStoreWithBackendApi
+  syncCrmStoreWithBackendApi,
+  formatDateDMY
 } from '../../utils/crmStore';
 import { userService } from '../../services/user.service';
 import LeadCustomerModal from '../../components/customers/LeadCustomerModal';
@@ -62,14 +63,8 @@ export default function LedgerPage() {
   ]);
 
   const formatDateDisplay = useCallback((dateStr) => {
-    if (!dateStr || dateStr === '—') return new Date().toISOString().split('T')[0];
-    try {
-      const d = new Date(dateStr);
-      if (isNaN(d.getTime())) return dateStr;
-      return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-    } catch (e) {
-      return dateStr;
-    }
+    if (!dateStr || dateStr === '—') return formatDateDMY(new Date());
+    return formatDateDMY(dateStr);
   }, []);
 
   // Load clients and ledger store

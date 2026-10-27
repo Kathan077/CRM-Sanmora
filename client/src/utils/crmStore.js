@@ -290,8 +290,7 @@ export const getNextInquiryNo = () => {
     const match = String(str).match(/(\d+)$/);
     if (!match) return 0;
     const val = parseInt(match[1], 10);
-    // Ignore random 3-digit seed numbers >= 100 so series starts cleanly from 01
-    return val >= 100 && val <= 999 ? 0 : val;
+    return isNaN(val) ? 0 : val;
   };
 
   currentLeads.forEach(l => {
@@ -349,30 +348,50 @@ export const syncCrmStoreWithBackendApi = async (params = null) => {
           const cleanLeadId = String(item.leadId || '').trim();
           const isValidLeadId = cleanLeadId && !cleanLeadId.startsWith('lead-') && cleanLeadId !== 'null' && cleanLeadId !== 'undefined';
           const cleanMongoId = String(item._id || (item.id && !String(item.id).startsWith('fup-') ? item.id : '')).trim();
+          const cleanPhone = String(item.phone || '').replace(/\D/g, '');
+          const hasValidPhone = cleanPhone.length === 10;
 
-          const key = cleanMongoId
-            ? `mongo_${cleanMongoId}`
+          const key = isValidInq
+            ? `inq_${rawInq.toLowerCase()}`
             : (isValidLeadId
               ? `lead_${cleanLeadId}`
-              : (isValidInq
-                ? `inq_${rawInq.toLowerCase()}`
-                : `id_${item.id || Math.random().toString(36).substring(2, 9)}`));
+              : (cleanMongoId
+                ? `mongo_${cleanMongoId}`
+                : (hasValidPhone
+                  ? `phone_${cleanPhone}_${String(item.customerName || '').toLowerCase().trim()}`
+                  : `id_${item.id || item._id || Math.random().toString(36).substring(2, 9)}`)));
 
           if (!map.has(key)) {
             map.set(key, { ...item, _id: item._id || item.id, id: item._id || item.id });
           } else {
             const existing = map.get(key);
             // Retain authoritative backend ID if available
-            if (item._id && !existing._id) {
+            if (item._id && (!existing._id || String(existing._id).startsWith('fup-'))) {
               existing._id = item._id;
               existing.id = item._id;
+            }
+            if (item.leadId && (!existing.leadId || String(existing.leadId).startsWith('lead-'))) {
+              existing.leadId = item.leadId;
+            }
+            if (item.leadStatus && item.leadStatus !== 'Warm') {
+              existing.leadStatus = item.leadStatus;
+            }
+            if (item.company && item.company !== 'Enterprise Account' && (!existing.company || existing.company === 'Enterprise Account')) {
+              existing.company = item.company;
+            }
+            // Keep latest interaction fields if item is newer
+            if (item.followupDate && (!existing.followupDate || item.followupDate >= existing.followupDate)) {
+              if (item.notes) existing.notes = item.notes;
+              if (item.nextFollowupDate) existing.nextFollowupDate = item.nextFollowupDate;
+              if (item.status) existing.status = item.status;
+              if (item.leadStatus) existing.leadStatus = item.leadStatus;
             }
             // Merge histories
             if (Array.isArray(item.history) && item.history.length > 0) {
               const combined = [...(item.history || []), ...(existing.history || [])];
               const hMap = new Map();
               for (const h of combined) {
-                const hKey = h.id || `${h.followupDate}_${h.notes}`;
+                const hKey = h.id || h._id || `${h.followupDate}_${h.notes}`;
                 if (!hMap.has(hKey)) hMap.set(hKey, h);
               }
               existing.history = Array.from(hMap.values());
@@ -521,8 +540,8 @@ export const saveLead = (leadData, currentUser = null) => {
   }
   _cachedLeads = updatedLeads;
 
-  // Create or sync follow-up thread
-  createOrUpdateFollowupThreadFromLead(newLead, currentUser);
+  // Create or sync follow-up thread locally (backend customerService.createCustomer handles MongoDB Followup creation)
+  createOrUpdateFollowupThreadFromLead(newLead, currentUser, true);
 
   return newLead;
 };
@@ -946,21 +965,30 @@ export const deleteLead = (leadId) => {
   return updatedLeads;
 };
 
-export const createOrUpdateFollowupThreadFromLead = (lead, currentUser = null) => {
+export const createOrUpdateFollowupThreadFromLead = (lead, currentUser = null, isFromSaveLead = false) => {
   const currentFollowups = getStoredFollowups();
   const todayStr = new Date().toISOString().split('T')[0];
 
   const creatorName = currentUser?.name || currentUser?.username || lead.createdBy || lead.assignedTo || 'Staff';
   const creatorId = String(currentUser?.id || currentUser?._id || lead.createdById || lead.assignedToId || '');
 
+  const cleanLeadId = String(lead.id || lead._id || lead.leadId || '').trim();
   const rawLeadInq = String(lead.inquiryNo || '').trim();
   const isValidLeadInq = rawLeadInq && rawLeadInq !== '#INQ-0000' && rawLeadInq !== 'INQ-0000' && rawLeadInq.toLowerCase() !== '#inq-0000';
-  const cleanLeadId = String(lead.id || lead._id || '').trim();
+  const leadPhone = String(lead.phone || lead.primaryContact || '').replace(/\D/g, '');
+  const cleanLeadCust = String(lead.customerName || lead.contactPerson || lead.name || '').toLowerCase().trim();
 
-  // Find existing thread for this lead by exact unique ID or valid inquiryNo
+  // Find existing thread for this lead by exact unique ID or valid inquiryNo or verified phone + matching customer name
   const existingThreadIndex = currentFollowups.findIndex(f => {
-    if (cleanLeadId && (f.leadId === cleanLeadId || f.id === cleanLeadId || f._id === cleanLeadId)) return true;
+    const fLeadId = String(f.leadId || f.id || f._id || '').trim();
+    if (cleanLeadId && (fLeadId === cleanLeadId || f.leadId === cleanLeadId || f.id === cleanLeadId || f._id === cleanLeadId)) return true;
     if (isValidLeadInq && f.inquiryNo && String(f.inquiryNo).trim().toLowerCase() === rawLeadInq.toLowerCase()) return true;
+    if (leadPhone && leadPhone.length === 10 && f.phone && String(f.phone).replace(/\D/g, '') === leadPhone) {
+      const fCust = String(f.customerName || f.contactPerson || '').toLowerCase().trim();
+      if (!cleanLeadCust || !fCust || cleanLeadCust === fCust) {
+        return true;
+      }
+    }
     return false;
   });
 
@@ -989,8 +1017,13 @@ export const createOrUpdateFollowupThreadFromLead = (lead, currentUser = null) =
       history = [newHistoryItem, ...history];
     }
 
-    const effectiveLeadStatus = lead.leadStatus || (lead.status ? (lead.status.charAt(0).toUpperCase() + lead.status.slice(1)) : existing.leadStatus);
-    const isCold = String(lead.status || lead.leadStatus || '').toLowerCase() === 'cold';
+    const rawSt = String(lead.leadStatus || lead.status || existing.leadStatus || 'Warm').trim();
+    const effectiveLeadStatus = (rawSt.toLowerCase() === 'prospect') ? 'Prospect'
+      : (rawSt.toLowerCase() === 'hot' ? 'Hot'
+      : (rawSt.toLowerCase() === 'cold' ? 'Cold'
+      : (rawSt.toLowerCase() === 'won' || rawSt.toLowerCase() === 'deal done' ? 'Deal Done'
+      : (rawSt.charAt(0).toUpperCase() + rawSt.slice(1)))));
+    const isCold = effectiveLeadStatus.toLowerCase() === 'cold';
 
     const updatedThread = {
       ...existing,
@@ -1013,6 +1046,14 @@ export const createOrUpdateFollowupThreadFromLead = (lead, currentUser = null) =
     updatedFollowups = currentFollowups.map((f, idx) => idx === existingThreadIndex ? updatedThread : f);
   } else {
     const initialNote = lead.followupNotes || 'Lead registered in system';
+    const rawSt = String(lead.leadStatus || lead.status || 'Warm').trim();
+    const effectiveLeadStatus = (rawSt.toLowerCase() === 'prospect') ? 'Prospect'
+      : (rawSt.toLowerCase() === 'hot' ? 'Hot'
+      : (rawSt.toLowerCase() === 'cold' ? 'Cold'
+      : (rawSt.toLowerCase() === 'won' || rawSt.toLowerCase() === 'deal done' ? 'Deal Done'
+      : (rawSt.charAt(0).toUpperCase() + rawSt.slice(1)))));
+    const isCold = effectiveLeadStatus.toLowerCase() === 'cold';
+
     const newHistoryItem = {
       id: `hist-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
       followupDate: todayStr,
@@ -1024,6 +1065,7 @@ export const createOrUpdateFollowupThreadFromLead = (lead, currentUser = null) =
       assignedToId: lead.assignedToId || creatorId,
       createdBy: creatorName,
       createdById: creatorId,
+      leadStatus: effectiveLeadStatus,
       createdAt: new Date().toISOString()
     };
 
@@ -1044,8 +1086,9 @@ export const createOrUpdateFollowupThreadFromLead = (lead, currentUser = null) =
       nextFollowupDate: lead.nextFollowupDate || todayStr,
       preferredTime: lead.preferredTime || '',
       notes: initialNote,
-      status: lead.status === 'cold' ? 'No FollowUp' : 'Active',
-      closingReason: lead.status === 'cold' ? 'Closed' : '—',
+      leadStatus: effectiveLeadStatus,
+      status: isCold ? 'No FollowUp' : 'Active',
+      closingReason: isCold ? 'Closed' : '—',
       history: [newHistoryItem]
     };
 
@@ -1059,7 +1102,7 @@ export const createOrUpdateFollowupThreadFromLead = (lead, currentUser = null) =
     followupService.updateFollowup(mongoFupId, targetThread).then(res => {
       if (res && res.success) syncCrmStoreWithBackendApi();
     }).catch(e => console.warn('[MongoDB Followup Update Error]:', e.message));
-  } else {
+  } else if (!isFromSaveLead) {
     followupService.createFollowup(targetThread).then(res => {
       if (res && res.success) syncCrmStoreWithBackendApi();
     }).catch(e => console.warn('[MongoDB Followup Create Error]:', e.message));
@@ -1089,12 +1132,21 @@ export const addCustomerFollowup = (fupData, currentUser = null) => {
   const cleanTargetLeadId = String(targetLeadId).trim();
   const isValidCleanLeadId = cleanTargetLeadId && !cleanTargetLeadId.startsWith('lead-');
 
+  const targetPhone = String(fupData.phone || '').replace(/\D/g, '');
+  const cleanTargetCust = String(fupData.customerName || fupData.contactPerson || '').trim().toLowerCase();
   // Search existing thread by exact unique identifiers to prevent cross-customer collisions
   const existingThreadIndex = currentFollowups.findIndex(f => {
     if (mongoTargetId && (f._id === mongoTargetId || f.id === mongoTargetId)) return true;
     if (isValidCleanLeadId && (f.leadId === cleanTargetLeadId || f.id === cleanTargetLeadId || f._id === cleanTargetLeadId)) return true;
     if (f.leadId && f.leadId === targetLeadId) return true;
-    if (isValidTargetInq && f.inquiryNo && String(f.inquiryNo).trim().toLowerCase() === rawTargetInq.toLowerCase()) return true;
+    if (isValidTargetInq && f.inquiryNo && String(f.inquiryNo).trim().toLowerCase() === rawTargetInq.toLowerCase()) {
+      const fCust = String(f.customerName || f.contactPerson || '').trim().toLowerCase();
+      if (!cleanTargetCust || !fCust || cleanTargetCust === fCust) return true;
+    }
+    if (targetPhone && targetPhone.length === 10 && f.phone && String(f.phone).replace(/\D/g, '') === targetPhone) {
+      const fCust = String(f.customerName || f.contactPerson || '').trim().toLowerCase();
+      if (!cleanTargetCust || !fCust || cleanTargetCust === fCust) return true;
+    }
     if (fupData.id && (f.id === fupData.id || f._id === fupData.id)) return true;
     return false;
   });
@@ -1103,8 +1155,9 @@ export const addCustomerFollowup = (fupData, currentUser = null) => {
 
   const assignedToName = fupData.assignedTo || (existing ? existing.assignedTo : loggedByName);
   const assignedToId = fupData.assignedToId || (existing ? existing.assignedToId : loggedById);
-  const leadStatusValue = fupData.leadStatus || (existing ? existing.leadStatus : 'Warm');
-  const isInactive = leadStatusValue === 'Cold' || leadStatusValue === 'Deal Cancelled' || leadStatusValue === 'Deal Done' || leadStatusValue === 'Closed' || fupData.status === 'No FollowUp';
+  const rawLSt = String(fupData.leadStatus || (existing ? existing.leadStatus : 'Warm')).toLowerCase();
+  const leadStatusValue = (rawLSt.includes('done') || rawLSt.includes('won')) ? 'Deal Done' : (fupData.leadStatus || (existing ? existing.leadStatus : 'Warm'));
+  const isInactive = rawLSt.includes('cold') || rawLSt.includes('cancel') || rawLSt.includes('lost') || rawLSt.includes('done') || rawLSt.includes('won') || rawLSt.includes('closed') || fupData.status === 'No FollowUp';
 
   const newHistoryItem = {
     id: `hist-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
@@ -1112,8 +1165,8 @@ export const addCustomerFollowup = (fupData, currentUser = null) => {
     followupType: fupData.followupType || 'Telephonic',
     leadStatus: leadStatusValue,
     notes: fupData.notes || fupData.meetingNotes || 'Follow-up interaction logged',
-    nextFollowupDate: isInactive ? '—' : (fupData.nextFollowupDate || todayStr),
-    preferredTime: isInactive ? '' : (fupData.preferredTime || '12:00'),
+    nextFollowupDate: isInactive ? '—' : (fupData.nextFollowupDate || existing?.nextFollowupDate || todayStr),
+    preferredTime: isInactive ? '' : (fupData.preferredTime || existing?.preferredTime || '12:00'),
     assignedTo: assignedToName,
     assignedToId: assignedToId,
     assignedToUsername: fupData.assignedToUsername || '',
@@ -1133,6 +1186,7 @@ export const addCustomerFollowup = (fupData, currentUser = null) => {
       ...existing,
       customerName: fupData.customerName || existing.customerName,
       phone: fupData.phone || existing.phone,
+      company: (fupData.company && fupData.company !== 'Enterprise Account') ? fupData.company : (existing.company || 'Enterprise Account'),
       assignedTo: assignedToName,
       assignedToId: assignedToId,
       assignedToUsername: fupData.assignedToUsername || existing.assignedToUsername || '',
@@ -1216,10 +1270,18 @@ export const syncLeadFromFollowupThread = (thread, currentUser = null) => {
   const isValidThreadInq = rawThreadInq && rawThreadInq !== '#INQ-0000' && rawThreadInq !== 'INQ-0000' && rawThreadInq.toLowerCase() !== '#inq-0000';
   const cleanThreadLeadId = String(thread.leadId || '').trim();
 
+  const cleanThreadPhone = String(thread.phone || '').replace(/\D/g, '');
+  const cleanThreadCust = String(thread.customerName || thread.contactPerson || '').trim().toLowerCase();
   const existingLeadIndex = currentLeads.findIndex(l => {
     if (cleanThreadLeadId && (l.id === cleanThreadLeadId || l._id === cleanThreadLeadId)) return true;
-    if (isValidThreadInq && l.inquiryNo && String(l.inquiryNo).trim().toLowerCase() === rawThreadInq.toLowerCase()) return true;
-    if (thread.phone && l.phone && thread.phone.replace(/\D/g, '') === l.phone.replace(/\D/g, '') && thread.phone.replace(/\D/g, '').length === 10) return true;
+    if (isValidThreadInq && l.inquiryNo && String(l.inquiryNo).trim().toLowerCase() === rawThreadInq.toLowerCase()) {
+      const lCust = String(l.customerName || l.contactPerson || l.name || '').trim().toLowerCase();
+      if (!cleanThreadCust || !lCust || cleanThreadCust === lCust) return true;
+    }
+    if (cleanThreadPhone && cleanThreadPhone.length === 10 && l.phone && String(l.phone).replace(/\D/g, '') === cleanThreadPhone) {
+      const lCust = String(l.customerName || l.contactPerson || l.name || '').trim().toLowerCase();
+      if (!cleanThreadCust || !lCust || cleanThreadCust === lCust) return true;
+    }
     return false;
   });
 
@@ -1244,7 +1306,7 @@ export const syncLeadFromFollowupThread = (thread, currentUser = null) => {
     inquiryNo: isValidThreadInq ? thread.inquiryNo : (existing?.inquiryNo || ''),
     customerName: thread.customerName || existing?.customerName || '',
     contactPerson: thread.customerName || existing?.contactPerson || '',
-    company: thread.company || existing?.company || 'Enterprise Account',
+    company: (thread.company && thread.company !== 'Enterprise Account') ? thread.company : (existing?.company || existing?.companyName || 'Enterprise Account'),
     phone: thread.phone || existing?.phone || '—',
     email: thread.email || existing?.email || '',
     assignedTo: thread.assignedTo || existing?.assignedTo || '',
@@ -2213,6 +2275,8 @@ export const deleteAnnouncementStore = (id) => {
   _cachedAnnouncements = updated;
   return updated;
 };
+
+export { formatDateDMY, formatDateTimeDMY } from './dateUtils';
 
 
 

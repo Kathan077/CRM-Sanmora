@@ -8,7 +8,8 @@ import {
   getStoredLeads,
   getStoredFollowups,
   getStoredTasks,
-  filterByRole
+  filterByRole,
+  formatDateDMY
 } from '../../utils/crmStore';
 import { userService } from '../../services/user.service';
 import {
@@ -200,7 +201,7 @@ function Header({ title = 'Dashboard' }) {
           categoryName: isOverdue ? 'OVERDUE FLOW' : 'FLOW DUE TODAY',
           title: `Follow-Up Due: ${f.customerName || f.inquiryNo || 'Client Account'}`,
           desc: f.notes ? `"${f.notes.slice(0, 50)}..."` : `Scheduled ${f.followupType || 'Telephonic'} interaction`,
-          time: isOverdue ? `Overdue (${targetNextDate})` : 'Due Today',
+          time: isOverdue ? `Overdue (${formatDateDMY(targetNextDate)})` : 'Due Today',
           isUrgent: isOverdue,
           actionText: 'Take Flow',
           linkUrl: `/followups?fupId=${encodeURIComponent(f.id || f.leadId || '')}&search=${encodeURIComponent(f.customerName || f.inquiryNo || '')}&autoOpen=true`
@@ -218,7 +219,7 @@ function Header({ title = 'Dashboard' }) {
         categoryName: 'WORK TASK ASSIGNED',
         title: `Task: ${t.title || 'Work Task'}`,
         desc: `Assigned to ${t.assignedTo || 'Staff'} • Status: ${t.status || 'To Do'}`,
-        time: t.createdAt ? new Date(t.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : 'Recent Task',
+        time: t.createdAt ? formatDateDMY(t.createdAt) : 'Recent Task',
         isUrgent: t.priority === 'High',
         actionText: 'View Task',
         linkUrl: `/tasks?taskId=${encodeURIComponent(t.id || '')}&search=${encodeURIComponent(t.title || '')}&autoOpen=true`

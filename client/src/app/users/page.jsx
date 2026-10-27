@@ -7,7 +7,7 @@ import Header from '../../components/layout/Header';
 import { useAuth } from '../../context/AuthContext';
 import { userService } from '../../services/user.service';
 import { roleService } from '../../services/role.service';
-import { isAdminUser, getSubordinateUsers } from '../../utils/crmStore';
+import { isAdminUser, getSubordinateUsers, formatDateTimeDMY } from '../../utils/crmStore';
 import UserWizardModal from '../../components/users/UserWizardModal';
 import {
   Users,
@@ -60,15 +60,7 @@ const getAvatarGradient = (name = '') => {
 
 const formatDate = (dateStr) => {
   if (!dateStr) return 'N/A';
-  const d = new Date(dateStr);
-  return d.toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true
-  });
+  return formatDateTimeDMY(dateStr);
 };
 
 const formatDuration = (seconds) => {

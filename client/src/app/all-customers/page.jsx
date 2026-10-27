@@ -8,6 +8,7 @@ import Header from '../../components/layout/Header';
 import { useAuth } from '../../context/AuthContext';
 import { customerService } from '../../services/customer.service';
 import { apiRequest } from '../../services/api';
+import { formatDateDMY } from '../../utils/dateUtils';
 import './all-customers.css';
 import useBodyScrollLock from '../../hooks/useBodyScrollLock';
 import {
@@ -804,7 +805,7 @@ export default function AllCustomersPage() {
                         const location = [cust.city, cust.state].filter(Boolean).join(', ') || cust.address || '-';
                         const statusCfg = getStatusConfig(cust.status);
                         const StatusIcon = statusCfg.icon;
-                        const dateStr = cust.createdAt ? new Date(cust.createdAt).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
+                        const dateStr = cust.createdAt ? formatDateDMY(cust.createdAt) : '-';
 
                         const getInitials = (n) => {
                           if (!n) return 'CU';

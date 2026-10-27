@@ -11,7 +11,8 @@ import {
   getStoredAnnouncements,
   saveAnnouncement,
   updateAnnouncementStore,
-  deleteAnnouncementStore
+  deleteAnnouncementStore,
+  formatDateDMY
 } from '../../utils/crmStore';
 import {
   Megaphone, PartyPopper, Trophy, Target, Sparkles,
@@ -328,7 +329,7 @@ export default function AnnouncementsPage() {
                           </td>
                           <td className="ann-duration-cell">
                             <div className="ann-dur-hours">{ann.durationHours || 44} Hours</div>
-                            <div className="ann-dur-date">{new Date(pubTime).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
+                            <div className="ann-dur-date">{formatDateDMY(pubTime)}</div>
                           </td>
                           <td>
                             {isLive ? (

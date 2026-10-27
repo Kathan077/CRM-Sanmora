@@ -7,6 +7,7 @@ import { useAuth } from '../../context/AuthContext';
 import { userService } from '../../services/user.service';
 import SelectWithOther from '../../components/common/SelectWithOther';
 import ProFilterDropdown from '../../components/common/ProFilterDropdown';
+import { formatDateDMY } from '../../utils/dateUtils';
 import {
   Plus,
   Search,
@@ -827,7 +828,7 @@ export default function TasksPage() {
                     >
                       <Calendar size={15} />
                       <span>
-                        Due: {t.dueDate ? `${t.dueDate} (${t.dueTime || '12:00'})` : 'No Due Date'}
+                        Due: {t.dueDate ? `${formatDateDMY(t.dueDate)} (${t.dueTime || '12:00'})` : 'No Due Date'}
                       </span>
                     </div>
 

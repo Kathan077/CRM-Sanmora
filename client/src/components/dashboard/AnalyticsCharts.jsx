@@ -439,7 +439,7 @@ function AnalyticsCharts({ leads = [], followups = [], tasks = [], employees = [
         const endDaysAgo = i * 3;
         const startDaysAgo = (i + 1) * 3;
         const dEnd = new Date(now.getTime() - endDaysAgo * 86400000);
-        const label = `${monthAbbr[dEnd.getMonth()]} ${dEnd.getDate()}`;
+        const label = `${dEnd.getDate()} ${monthAbbr[dEnd.getMonth()]}`;
         buckets.push({ label, startDaysAgo, endDaysAgo, l: 0, t: 0 });
       }
 

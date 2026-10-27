@@ -142,7 +142,7 @@ function CrmCalendarWidget({
 
   // Formatted date string for header: e.g. "Thu, 3 Sep, 2026"
   const selectedDateObj = new Date(year, month, selectedDay);
-  const formattedSelectedDate = selectedDateObj.toLocaleDateString('en-US', {
+  const formattedSelectedDate = selectedDateObj.toLocaleDateString('en-GB', {
     weekday: 'short',
     day: 'numeric',
     month: 'short',

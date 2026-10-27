@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import './CustomerIntelligenceHub.css';
+import { formatDateDMY } from '../../utils/dateUtils';
 import {
   Sparkles, Flame, PhoneCall, Clock, CheckCircle2, TrendingUp,
   Target, Award, UserCheck, ArrowRight, DollarSign, Calendar,
@@ -153,11 +154,11 @@ function CustomerIntelligenceHub({
       const isToday = f.nextFollowupDate === todayStr;
 
       let badgeType = 'upcoming';
-      let badgeLabel = `Due: ${f.nextFollowupDate}`;
+      let badgeLabel = `Due: ${formatDateDMY(f.nextFollowupDate)}`;
 
       if (isOverdue) {
         badgeType = 'overdue';
-        badgeLabel = `Overdue (${f.nextFollowupDate})`;
+        badgeLabel = `Overdue (${formatDateDMY(f.nextFollowupDate)})`;
       } else if (isToday) {
         badgeType = 'today';
         badgeLabel = `Due Today ${f.preferredTime ? `(${f.preferredTime})` : ''}`;
@@ -550,7 +551,7 @@ function CustomerIntelligenceHub({
 
                     <div className="cih-item-foot">
                       <span className="cih-meta-text">
-                        <Calendar size={11} /> Due: <strong>{cust.dueDate}</strong>
+                        <Calendar size={11} /> Due: <strong>{formatDateDMY(cust.dueDate)}</strong>
                       </span>
                       <button
                         type="button"
@@ -609,7 +610,7 @@ function CustomerIntelligenceHub({
                     </div>
 
                     <div className="cih-item-notes green">
-                      Stage: <strong>{cust.stage}</strong> • Expected: {cust.expCloseDate}
+                      Stage: <strong>{cust.stage}</strong> • Expected: {formatDateDMY(cust.expCloseDate)}
                     </div>
 
                     <div className="cih-prog-wrap">

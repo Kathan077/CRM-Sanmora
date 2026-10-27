@@ -1299,6 +1299,40 @@
   text-align: left;
   box-sizing: border-box;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+  transition: all 0.2s ease;
+}
+
+.note-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: none;
+  border: none;
+  padding: 1px 5px;
+  margin-left: 6px;
+  color: #7C3AED;
+  font-weight: 700;
+  font-size: 0.74rem;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: all 0.15s ease;
+}
+
+.note-toggle-btn:hover {
+  color: #6D28D9;
+  background: rgba(124, 58, 237, 0.08);
+  text-decoration: underline;
+}
+
+[data-theme='dark'] .note-toggle-btn,
+.dark .note-toggle-btn {
+  color: #A78BFA;
+}
+
+[data-theme='dark'] .note-toggle-btn:hover,
+.dark .note-toggle-btn:hover {
+  color: #C4B5FD;
+  background: rgba(167, 139, 250, 0.15);
 }
 
 .inquiry-pill {
@@ -1345,6 +1379,55 @@
   color: #E11D48;
   border: 1px solid rgba(244, 63, 94, 0.2);
   padding: 4px 12px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 0.76rem;
+  white-space: nowrap;
+  width: max-content;
+  max-width: 100%;
+}
+
+.status-badge-won {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #ECFDF5;
+  color: #059669;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.76rem;
+  white-space: nowrap;
+  width: max-content;
+  max-width: 100%;
+  box-shadow: 0 1px 2px rgba(16, 185, 129, 0.08);
+}
+
+.status-badge-lost {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #FEF2F2;
+  color: #DC2626;
+  border: 1px solid rgba(220, 38, 38, 0.3);
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.76rem;
+  white-space: nowrap;
+  width: max-content;
+  max-width: 100%;
+}
+
+.status-badge-cold {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #F1F5F9;
+  color: #64748B;
+  border: 1px solid rgba(100, 116, 139, 0.3);
+  padding: 4px 14px;
   border-radius: 999px;
   font-weight: 600;
   font-size: 0.76rem;

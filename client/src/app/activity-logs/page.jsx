@@ -7,7 +7,7 @@ import Header from '../../components/layout/Header';
 import useBodyScrollLock from '../../hooks/useBodyScrollLock';
 import { useAuth } from '../../context/AuthContext';
 import { userService } from '../../services/user.service';
-import { getStoredLeads, getStoredLedgerAccounts, getUserMonthlyTargetAmount, saveStoredUserTarget, isAdminUser, getSubordinateUsers, getDealRevenueSplit } from '../../utils/crmStore';
+import { getStoredLeads, getStoredLedgerAccounts, getUserMonthlyTargetAmount, saveStoredUserTarget, isAdminUser, getSubordinateUsers, getDealRevenueSplit, formatDateDMY, formatDateTimeDMY } from '../../utils/crmStore';
 import {
   Activity, Calendar, Search, User, Clock, ShieldAlert, CheckCircle2,
   Filter, RotateCcw, Sparkles, Download, ChevronLeft, ChevronRight,
@@ -399,7 +399,7 @@ export default function ActivityLogsPage() {
 
   const formatFullDate = (dateString) => {
     if (!dateString) return '';
-    return new Date(dateString).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
+    return new Date(dateString).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
   };
 
   const getLocalDateStr = (d = new Date()) => {
@@ -478,8 +478,8 @@ export default function ActivityLogsPage() {
       const uEmail = `"${log.user?.email || 'N/A'}"`;
       const uRole = `"${log.user?.role?.name || 'User'}"`;
       const uDept = `"${log.user?.department || 'Sales'}"`;
-      const loginStr = `"${log.loginTime ? new Date(log.loginTime).toLocaleString('en-IN') : 'N/A'}"`;
-      const logoutStr = `"${log.logoutTime ? new Date(log.logoutTime).toLocaleString('en-IN') : 'Active Now'}"`;
+      const loginStr = `"${log.loginTime ? formatDateTimeDMY(log.loginTime) : 'N/A'}"`;
+      const logoutStr = `"${log.logoutTime ? formatDateTimeDMY(log.logoutTime) : 'Active Now'}"`;
       const sec = log.sessionDuration || 0;
       const hrs = Math.floor(sec / 3600);
       const mins = Math.floor((sec % 3600) / 60);
@@ -1238,8 +1238,8 @@ export default function ActivityLogsPage() {
                           const uEmail = log.user?.email || '—';
                           const uRole = log.user?.role?.name || 'User';
                           const isActiveNow = log.isActive || !log.logoutTime;
-                          const loginStr = log.loginTime ? new Date(log.loginTime).toLocaleString('en-IN') : '—';
-                          const logoutStr = log.logoutTime ? new Date(log.logoutTime).toLocaleString('en-IN') : 'Active Now';
+                          const loginStr = log.loginTime ? formatDateTimeDMY(log.loginTime) : '—';
+                          const logoutStr = log.logoutTime ? formatDateTimeDMY(log.logoutTime) : 'Active Now';
 
                           return (
                             <tr key={log._id}>

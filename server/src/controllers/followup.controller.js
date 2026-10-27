@@ -218,19 +218,42 @@ exports.createFollowup = async (req, res) => {
       }];
     }
 
-    // Idempotency check: only match by unique leadId or a verified, non-placeholder inquiryNo
+    // Idempotency check: match by verified non-placeholder inquiryNo, leadId, or verified phone
     const rawInq = String(followupData.inquiryNo || '').trim();
     const isPlaceholderInq = !rawInq || rawInq === '#INQ-0000' || rawInq === 'INQ-0000' || rawInq.toLowerCase() === '#inq-0000';
+    const cleanPhone = String(followupData.phone || '').replace(/\D/g, '');
     let existing = null;
 
-    if (followupData.leadId && !String(followupData.leadId).startsWith('lead-')) {
+    if (!isPlaceholderInq) {
+      existing = await Followup.findOne({ inquiryNo: rawInq });
+    }
+    if (!existing && followupData.leadId && !String(followupData.leadId).startsWith('lead-')) {
       existing = await Followup.findOne({ leadId: followupData.leadId });
     }
-    if (!existing && !isPlaceholderInq) {
-      existing = await Followup.findOne({ inquiryNo: rawInq });
-      // If found by inquiryNo, verify it's indeed the same customer (by phone or name) to avoid false collisions
-      if (existing && followupData.phone && existing.phone && followupData.phone.replace(/\D/g, '') !== existing.phone.replace(/\D/g, '')) {
-        existing = null; // Different customer phone, do not overwrite!
+    if (!existing && cleanPhone && cleanPhone.length === 10) {
+      const candidate = await Followup.findOne({ phone: new RegExp(cleanPhone + '$') });
+      if (candidate) {
+        const candName = String(candidate.customerName || '').trim().toLowerCase();
+        const newName = String(followupData.customerName || '').trim().toLowerCase();
+        if (!candName || !newName || candName === newName) {
+          existing = candidate;
+        }
+      }
+    }
+    if (existing && followupData.leadId && !String(followupData.leadId).startsWith('lead-')) {
+      existing.leadId = String(followupData.leadId);
+    }
+
+    const effectiveStatus = followupData.leadStatus || existing?.leadStatus || '';
+    const normSt = String(effectiveStatus).toLowerCase();
+    const isClosedLead = normSt.includes('done') || normSt.includes('won') || normSt.includes('cold') || normSt.includes('cancel') || normSt.includes('lost') || normSt.includes('closed');
+
+    if (isClosedLead) {
+      followupData.nextFollowupDate = '—';
+      followupData.preferredTime = '';
+      followupData.status = 'No FollowUp';
+      if (Array.isArray(followupData.history)) {
+        followupData.history = followupData.history.map(h => ({ ...h, nextFollowupDate: '—', preferredTime: '' }));
       }
     }
 
@@ -240,15 +263,19 @@ exports.createFollowup = async (req, res) => {
       }
       if (followupData.customerName) existing.customerName = followupData.customerName;
       if (followupData.phone) existing.phone = followupData.phone;
-      if (followupData.company) existing.company = followupData.company;
+      if (followupData.company && followupData.company !== 'Enterprise Account') {
+        existing.company = followupData.company;
+      }
       if (followupData.assignedTo) existing.assignedTo = followupData.assignedTo;
       if (followupData.assignedToId) existing.assignedToId = followupData.assignedToId;
       if (followupData.followupDate) existing.followupDate = followupData.followupDate;
       if (followupData.followupType) existing.followupType = followupData.followupType;
-      if (followupData.nextFollowupDate) existing.nextFollowupDate = followupData.nextFollowupDate;
+      existing.nextFollowupDate = isClosedLead ? '—' : (followupData.nextFollowupDate || existing.nextFollowupDate);
+      existing.preferredTime = isClosedLead ? '' : (followupData.preferredTime || existing.preferredTime);
       if (followupData.notes) existing.notes = followupData.notes;
-      if (followupData.leadStatus) existing.leadStatus = followupData.leadStatus;
-      if (followupData.status) existing.status = followupData.status;
+      if (followupData.leadStatus) existing.leadStatus = (normSt.includes('done') || normSt.includes('won')) ? 'Deal Done' : followupData.leadStatus;
+      existing.status = isClosedLead ? 'No FollowUp' : (followupData.status || existing.status || 'Active');
+      if (isClosedLead) existing.closingReason = (normSt.includes('done') || normSt.includes('won')) ? 'Deal Done (Won)' : 'Closed';
 
       await existing.save();
       const obj = existing.toObject();

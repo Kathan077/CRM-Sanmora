@@ -250,7 +250,7 @@ exports.getNextInquiryNumber = async (req, res) => {
       const match = String(c.inquiryNo || '').match(/(\d+)$/);
       if (match) {
         const val = parseInt(match[1], 10);
-        if (val > maxNum && (val < 100 || val > 999)) maxNum = val;
+        if (!isNaN(val) && val > maxNum) maxNum = val;
       }
     }
     const nextSeq = Math.max(maxNum + 1, allCustomers.length + 1);
@@ -274,14 +274,21 @@ exports.createCustomer = async (req, res) => {
     const creatorId = String(req.user._id || req.user.id || '');
 
     let inq = String(req.body.inquiryNo || '').trim();
-    if (!inq || inq === '#INQ-0000' || inq === 'INQ-0000' || inq.toLowerCase() === '#inq-0000') {
+    const isPlaceholderInq = !inq || inq === '#INQ-0000' || inq === 'INQ-0000' || inq.toLowerCase() === '#inq-0000';
+    let isDuplicateInq = false;
+    if (!isPlaceholderInq) {
+      const existingInqCust = await Customer.findOne({ inquiryNo: inq }).lean();
+      if (existingInqCust) isDuplicateInq = true;
+    }
+
+    if (isPlaceholderInq || isDuplicateInq) {
       const allCustomers = await Customer.find({}, 'inquiryNo').lean();
       let maxNum = 0;
       for (const c of allCustomers) {
         const match = String(c.inquiryNo || '').match(/(\d+)$/);
         if (match) {
           const val = parseInt(match[1], 10);
-          if (val > maxNum && (val < 100 || val > 999)) maxNum = val;
+          if (!isNaN(val) && val > maxNum) maxNum = val;
         }
       }
       const nextSeq = Math.max(maxNum + 1, allCustomers.length + 1);
@@ -304,20 +311,39 @@ exports.createCustomer = async (req, res) => {
 
     // Auto-create corresponding Followup record in MongoDB if not exists
     try {
+      const rawInq = String(customer.inquiryNo || '').trim();
+      const isValidInq = rawInq && rawInq !== '#INQ-0000' && rawInq !== 'INQ-0000' && rawInq.toLowerCase() !== '#inq-0000';
+      const cleanPhone = String(customer.phone || customer.primaryContact || '').replace(/\D/g, '');
+      const custName = customer.customerName || customer.contactPerson || '';
       const existingFup = await Followup.findOne({
         $or: [
           { leadId: String(customer._id) },
-          { leadId: `lead-${customer._id}` }
+          { leadId: `lead-${customer._id}` },
+          ...(isValidInq ? [{ inquiryNo: rawInq }] : []),
+          ...(cleanPhone && cleanPhone.length === 10 && custName ? [
+            {
+              phone: new RegExp(cleanPhone + '$'),
+              customerName: new RegExp('^' + custName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i')
+            }
+          ] : [])
         ]
       });
-      if (!existingFup) {
+      if (existingFup) {
+        // Idempotency: Link existing thread directly to the new customer's MongoDB _id and preserve leadStatus
+        existingFup.leadId = String(customer._id);
+        if (customer.inquiryNo) existingFup.inquiryNo = customer.inquiryNo;
+        if (customer.leadStatus) existingFup.leadStatus = customer.leadStatus;
+        if (customer.status) existingFup.status = customer.status === 'cold' ? 'No FollowUp' : 'Active';
+        await existingFup.save();
+      } else {
         const todayStr = new Date().toISOString().split('T')[0];
         const initialNotes = req.body.followupNotes || req.body.notes || 'Customer registered in system';
         const fupType = req.body.followupType || 'Telephonic';
         const nextDate = req.body.nextFollowupDate || customer.nextFollowupDate || todayStr;
         const prefTime = req.body.preferredTime || customer.preferredTime || '14:00';
         const leadSt = customer.leadStatus || customer.status || 'Warm';
-        const isCold = String(customer.status || customer.leadStatus || '').toLowerCase() === 'cold';
+        const rawCustStatus = String(customer.status || customer.leadStatus || '').toLowerCase();
+        const isClosedLead = rawCustStatus.includes('cold') || rawCustStatus.includes('done') || rawCustStatus.includes('won') || rawCustStatus.includes('cancel') || rawCustStatus.includes('lost') || rawCustStatus.includes('closed');
 
         await Followup.create({
           leadId: String(customer._id),
@@ -335,17 +361,18 @@ exports.createCustomer = async (req, res) => {
           assignedUntilDate: customer.assignedUntilDate || '',
           followupDate: req.body.followupDate || todayStr,
           followupType: fupType,
-          nextFollowupDate: isCold ? '—' : nextDate,
-          preferredTime: isCold ? '' : prefTime,
+          nextFollowupDate: isClosedLead ? '—' : nextDate,
+          preferredTime: isClosedLead ? '' : prefTime,
           notes: initialNotes,
-          leadStatus: leadSt,
-          status: isCold ? 'No FollowUp' : 'Active',
+          leadStatus: (rawCustStatus.includes('done') || rawCustStatus.includes('won')) ? 'Deal Done' : leadSt,
+          status: isClosedLead ? 'No FollowUp' : 'Active',
+          closingReason: isClosedLead ? (rawCustStatus.includes('done') || rawCustStatus.includes('won') ? 'Deal Done (Won)' : 'Closed') : '—',
           history: [{
             followupDate: req.body.followupDate || todayStr,
             followupType: fupType,
             notes: initialNotes,
-            nextFollowupDate: isCold ? '—' : nextDate,
-            preferredTime: isCold ? '' : prefTime,
+            nextFollowupDate: isClosedLead ? '—' : nextDate,
+            preferredTime: isClosedLead ? '' : prefTime,
             assignedTo: customer.assignedTo || creatorName,
             assignedToId: customer.assignedToId || creatorId,
             createdBy: customer.createdBy || creatorName,

@@ -9,7 +9,7 @@ import {
   TrendingUp, AlertCircle, Layers, ArrowRight, Star,
   MessageSquare, Video, Handshake, Check, Users, ChevronDown
 } from 'lucide-react';
-import { getCombinedEmployees, getNextInquiryNo, getDealRevenueSplit } from '../../utils/crmStore';
+import { getCombinedEmployees, getNextInquiryNo, getDealRevenueSplit, formatDateDMY } from '../../utils/crmStore';
 import { customerService } from '../../services/customer.service';
 import {
   getCountries,
@@ -20,6 +20,7 @@ import {
   lookupPincodeAPI
 } from '../../utils/locationData';
 import SelectWithOther from '../common/SelectWithOther';
+import DateInputDMY from '../common/DateInputDMY';
 import useBodyScrollLock from '../../hooks/useBodyScrollLock';
 import './LeadCustomerModal.css';
 
@@ -659,7 +660,7 @@ export default function LeadCustomerModal({
                 </label>
                 <div className="lcm-input-wrap">
                   <div className="lcm-ico-badge"><Calendar size={14} /></div>
-                  <input type="text" readOnly value={formData.leadDate} className="lcm-input lcm-input-has-badge lcm-input-readonly" />
+                  <input type="text" readOnly value={formatDateDMY(formData.leadDate)} className="lcm-input lcm-input-has-badge lcm-input-readonly" />
                 </div>
               </div>
             </div>
@@ -922,12 +923,13 @@ export default function LeadCustomerModal({
                   <div className="lcm-grid-2">
                     <FieldGroup id="nextFollowupDate" label="REMINDER DATE" req icon={Calendar} state={fstate('nextFollowupDate')} error={errors.nextFollowupDate}>
                       <div className="lcm-ico-badge"><Calendar size={14} /></div>
-                      <input
-                        type="date" required min={todayStr} className="lcm-input lcm-input-has-badge lcm-picker-input"
+                      <DateInputDMY
+                        id="nextFollowupDate"
+                        required
+                        min={todayStr}
+                        className="lcm-input lcm-input-has-badge lcm-picker-input"
                         value={formData.nextFollowupDate}
                         onChange={e => handleChange('nextFollowupDate', e.target.value)}
-                        onBlur={() => handleBlur('nextFollowupDate')}
-                        onClick={e => { try { e.target.showPicker(); } catch(err){} }}
                       />
                     </FieldGroup>
 

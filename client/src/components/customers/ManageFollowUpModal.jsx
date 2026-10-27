@@ -9,8 +9,11 @@ import {
   ChevronDown, Check, Flame, Zap, Lightbulb, Snowflake, XCircle
 } from 'lucide-react';
 import { getCustomerFollowupHistory, addCustomerFollowup, resolveEffectiveAssignee } from '../../utils/crmStore';
+import { formatDateDMY } from '../../utils/dateUtils';
 import { userService } from '../../services/user.service';
 import SelectWithOther from '../common/SelectWithOther';
+import DateInputDMY from '../common/DateInputDMY';
+import ExpandableNote from '../common/ExpandableNote';
 import useBodyScrollLock from '../../hooks/useBodyScrollLock';
 import './ManageFollowUpModal.css';
 
@@ -135,13 +138,25 @@ export default function ManageFollowUpModal({
       const existingAssignedName = eff.assignedTo || targetCustomer.assignedTo || followup?.assignedTo || defaultAssignedName;
       const existingUntilDate = eff.isExpired ? '' : (followup?.assignedUntilDate || targetCustomer?.assignedUntilDate || '');
 
+      const rawStatus = targetCustomer.leadStatus || followup?.leadStatus || targetCustomer.status || followup?.status || 'Warm';
+      let initialLeadStatus = 'Warm';
+      const norm = String(rawStatus).toLowerCase();
+      if (norm.includes('done') || norm.includes('won')) initialLeadStatus = 'Deal Done';
+      else if (norm.includes('cancel') || norm.includes('lost')) initialLeadStatus = 'Deal Cancelled';
+      else if (norm.includes('cold')) initialLeadStatus = 'Cold';
+      else if (norm.includes('hot')) initialLeadStatus = 'Hot';
+      else if (norm.includes('prospect')) initialLeadStatus = 'Prospect';
+      else initialLeadStatus = 'Warm';
+
+      const isInitClosed = initialLeadStatus === 'Deal Done' || initialLeadStatus === 'Deal Cancelled' || initialLeadStatus === 'Cold';
+
       setForm({
         followupType: followup?.followupType || 'Telephonic',
         followupDate: todayStr,
         notes: '',
-        nextFollowupDate: followup?.nextFollowupDate && followup.nextFollowupDate !== '—' && followup.nextFollowupDate >= todayStr ? followup.nextFollowupDate : todayStr,
-        preferredTime: followup?.preferredTime || '14:00',
-        leadStatus: targetCustomer.status || targetCustomer.leadStatus || 'In-Process',
+        nextFollowupDate: isInitClosed ? '—' : (followup?.nextFollowupDate && followup.nextFollowupDate !== '—' && followup.nextFollowupDate >= todayStr ? followup.nextFollowupDate : todayStr),
+        preferredTime: isInitClosed ? '' : (followup?.preferredTime || '14:00'),
+        leadStatus: initialLeadStatus,
         assignedToId: existingAssignedId,
         assignedTo: existingAssignedName,
         assignedUntilDate: existingUntilDate
@@ -199,6 +214,7 @@ export default function ManageFollowUpModal({
       leadId: targetLeadId || `lead-${Date.now()}`,
       inquiryNo: inquiryNo,
       customerName: customerName,
+      company: (company && company !== 'Enterprise Account') ? company : (targetCustomer.company || targetCustomer.companyName || followup?.company || 'Enterprise Account'),
       phone: phone,
       followupType: form.followupType,
       followupDate: form.followupDate,
@@ -321,8 +337,7 @@ export default function ManageFollowUpModal({
                     <span className="mfu-req">*</span>
                   </label>
                   <div className="mfu-input-wrap">
-                    <input
-                      type="date"
+                    <DateInputDMY
                       required
                       value={form.followupDate}
                       onChange={(e) => setForm({ ...form, followupDate: e.target.value })}
@@ -357,10 +372,23 @@ export default function ManageFollowUpModal({
 
               {/* NEXT FOLLOWUP & PREFERRED TIME */}
               {form.leadStatus === 'Cold' || form.leadStatus === 'Deal Cancelled' || form.leadStatus === 'Deal Done' ? (
-                <div className="mfu-cold-notice-box animate-fade-in">
-                  <AlertCircle size={16} className="mfu-notice-ico" />
+                <div className="mfu-cold-notice-box animate-fade-in" style={{
+                  background: form.leadStatus === 'Deal Done' ? '#ECFDF5' : form.leadStatus === 'Deal Cancelled' ? '#FEF2F2' : undefined,
+                  borderColor: form.leadStatus === 'Deal Done' ? '#A7F3D0' : form.leadStatus === 'Deal Cancelled' ? '#FECACA' : undefined,
+                  color: form.leadStatus === 'Deal Done' ? '#065F46' : form.leadStatus === 'Deal Cancelled' ? '#991B1B' : undefined
+                }}>
+                  {form.leadStatus === 'Deal Done' ? (
+                    <CheckCircle2 size={16} className="mfu-notice-ico" style={{ color: '#10B981' }} />
+                  ) : form.leadStatus === 'Deal Cancelled' ? (
+                    <XCircle size={16} className="mfu-notice-ico" style={{ color: '#EF4444' }} />
+                  ) : (
+                    <AlertCircle size={16} className="mfu-notice-ico" />
+                  )}
                   <span>
-                    <strong>{form.leadStatus} Lead Selected:</strong> Next Follow-Up date is disabled for Cold/Closed leads. This customer will be safely archived in Customer Directory.
+                    <strong>{form.leadStatus === 'Deal Done' ? 'Deal Won / Closed' : `${form.leadStatus} Lead`}:</strong>{' '}
+                    {form.leadStatus === 'Deal Done'
+                      ? 'Deal is closed and won! No further follow-up is scheduled.'
+                      : 'Next Follow-Up date is disabled for closed/cold leads. This customer will be safely archived in Customer Directory.'}
                   </span>
                 </div>
               ) : (
@@ -371,8 +399,7 @@ export default function ManageFollowUpModal({
                       <span className="mfu-req">*</span>
                     </label>
                     <div className="mfu-input-wrap">
-                      <input
-                        type="date"
+                      <DateInputDMY
                         required
                         min={todayStr}
                         value={form.nextFollowupDate}
@@ -407,7 +434,15 @@ export default function ManageFollowUpModal({
                   <label className="mfu-label">Lead Status</label>
                   <CustomLeadStatusDropdown
                     value={form.leadStatus}
-                    onChange={(newVal) => setForm({ ...form, leadStatus: newVal })}
+                    onChange={(newVal) => {
+                      const isNowClosed = newVal === 'Deal Done' || newVal === 'Deal Cancelled' || newVal === 'Cold';
+                      setForm({
+                        ...form,
+                        leadStatus: newVal,
+                        nextFollowupDate: isNowClosed ? '—' : (form.nextFollowupDate === '—' ? todayStr : form.nextFollowupDate),
+                        preferredTime: isNowClosed ? '' : (form.preferredTime || '14:00')
+                      });
+                    }}
                     statuses={LEAD_STATUSES}
                   />
                 </div>
@@ -460,8 +495,7 @@ export default function ManageFollowUpModal({
                       <span>Temporary Assignment Valid Until <span className="mfu-optional">(Optional Expiry Date)</span></span>
                     </label>
                     <div className="mfu-input-wrap">
-                      <input
-                        type="date"
+                      <DateInputDMY
                         min={todayStr}
                         value={form.assignedUntilDate || ''}
                         onChange={(e) => setForm({ ...form, assignedUntilDate: e.target.value })}
@@ -586,12 +620,16 @@ export default function ManageFollowUpModal({
 
                           <div className="mfu-tl-dates-row">
                             <span className="mfu-tl-dt">
-                              <Calendar size={11} /> {h.followupDate}
+                              <Calendar size={11} /> {formatDateDMY(h.followupDate)}
                             </span>
                           </div>
                         </div>
 
-                        <div className="mfu-tl-notes">"{h.notes || h.meetingNotes}"</div>
+                        <ExpandableNote
+                          text={h.notes || h.meetingNotes}
+                          maxChars={120}
+                          className="mfu-tl-notes"
+                        />
 
                         <div className="mfu-tl-footer-chips">
                           <div className="mfu-chip mfu-chip-logged" title={`Logged by ${h.createdBy || 'smit'}`}>
@@ -600,17 +638,62 @@ export default function ManageFollowUpModal({
                             <span className="mfu-chip-val">{h.createdBy || 'smit'}</span>
                           </div>
 
-                          <div className="mfu-chip mfu-chip-next" title={`Next Followup Date: ${h.nextFollowupDate || '—'}`}>
-                            <Clock size={11} className="mfu-chip-ico" />
-                            <span className="mfu-chip-lbl">Next Followup:</span>
-                            <span className="mfu-chip-val">{h.nextFollowupDate || '—'}</span>
-                          </div>
+                          {(() => {
+                            const rawItemSt = String(h.leadStatus || h.status || '').toLowerCase();
+                            const rawItemNotes = String(h.notes || '').toLowerCase();
+                            const isItemWon = rawItemSt.includes('done') || rawItemSt.includes('won') || rawItemNotes.includes('deal closed') || rawItemNotes.includes('deal won') || rawItemNotes.includes('deal done');
+                            const isItemCancelled = rawItemSt.includes('cancel') || rawItemSt.includes('lost');
+                            const isItemCold = rawItemSt.includes('cold');
+                            const isClosed = isItemWon || isItemCancelled || isItemCold || !h.nextFollowupDate || h.nextFollowupDate === '—';
 
-                          <div className="mfu-chip mfu-chip-assigned" title={`Next assigned to ${h.assignedTo || 'smit'}`}>
-                            <UserCheck size={11} className="mfu-chip-ico" />
-                            <span className="mfu-chip-lbl">Next Assigned To:</span>
-                            <span className="mfu-chip-val">{h.assignedTo || 'smit'}</span>
-                          </div>
+                            if (isItemWon) {
+                              return (
+                                <div className="mfu-chip mfu-chip-completed" style={{ background: '#ECFDF5', borderColor: '#A7F3D0', color: '#065F46', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                  <CheckCircle2 size={11} style={{ color: '#10B981' }} />
+                                  <span className="mfu-chip-lbl">Status:</span>
+                                  <span className="mfu-chip-val">Deal Won (No Follow-Up)</span>
+                                </div>
+                              );
+                            }
+
+                            if (isItemCancelled) {
+                              return (
+                                <div className="mfu-chip mfu-chip-closed" style={{ background: '#FEF2F2', borderColor: '#FECACA', color: '#991B1B', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                  <XCircle size={11} style={{ color: '#EF4444' }} />
+                                  <span className="mfu-chip-lbl">Status:</span>
+                                  <span className="mfu-chip-val">Deal Lost (Cancelled)</span>
+                                </div>
+                              );
+                            }
+
+                            if (isItemCold) {
+                              return (
+                                <div className="mfu-chip mfu-chip-closed" style={{ background: '#F1F5F9', borderColor: '#CBD5E1', color: '#475569', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                  <Snowflake size={11} style={{ color: '#64748B' }} />
+                                  <span className="mfu-chip-lbl">Status:</span>
+                                  <span className="mfu-chip-val">Cold Lead (Archived)</span>
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <>
+                                <div className="mfu-chip mfu-chip-next" title={`Next Followup Date: ${formatDateDMY(h.nextFollowupDate)}`}>
+                                  <Clock size={11} className="mfu-chip-ico" />
+                                  <span className="mfu-chip-lbl">Next Followup:</span>
+                                  <span className="mfu-chip-val">{formatDateDMY(h.nextFollowupDate)}</span>
+                                </div>
+
+                                {h.assignedTo && (
+                                  <div className="mfu-chip mfu-chip-assigned" title={`Next assigned to ${h.assignedTo}`}>
+                                    <UserCheck size={11} className="mfu-chip-ico" />
+                                    <span className="mfu-chip-lbl">Next Assigned To:</span>
+                                    <span className="mfu-chip-val">{h.assignedTo}</span>
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
                       </div>
                     </div>
