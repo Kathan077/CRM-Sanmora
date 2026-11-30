@@ -17,7 +17,6 @@
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   border: 1px solid rgba(124, 58, 237, 0.22);
-  border-top: 4px solid #7C3AED;
   box-shadow: 
     0 16px 40px -10px rgba(124, 58, 237, 0.12),
     0 4px 12px rgba(0, 0, 0, 0.02),

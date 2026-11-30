@@ -110,17 +110,6 @@
   animation: fupSlideDown 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Gradient Top Accent Bar */
-.fup-hero-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 5px;
-  background: linear-gradient(90deg, #7C3AED 0%, #3B82F6 40%, #06B6D4 75%, #10B981 100%);
-}
-
 .fup-hero-left {
   display: flex;
   flex-direction: column;

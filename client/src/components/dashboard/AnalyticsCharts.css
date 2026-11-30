@@ -791,7 +791,6 @@
   overflow: hidden;
   background: linear-gradient(180deg, rgba(245, 243, 255, 0.6) 0%, rgba(255, 255, 255, 0.98) 90px);
   border: 1px solid rgba(124, 58, 237, 0.16);
-  border-top: 4px solid #7C3AED;
 }
 
 .ac-lb-badge {
@@ -1803,25 +1802,6 @@
   background: linear-gradient(135deg, rgba(15, 23, 42, 0.95) 0%, rgba(30, 41, 59, 0.9) 100%) !important;
   border-color: rgba(167, 139, 250, 0.28) !important;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6) !important;
-}
-
-[data-theme='dark'] .ac-banner::before,
-.dark .ac-banner::before {
-  content: '' !important;
-  position: absolute !important;
-  top: 0 !important;
-  left: 0 !important;
-  right: 0 !important;
-  width: 100% !important;
-  height: 3.5px !important;
-  background: linear-gradient(90deg, #A78BFA 0%, #60A5FA 25%, #34D399 50%, #FBBF24 75%, #A78BFA 100%) !important;
-  background-size: 300% 100% !important;
-  animation: cyberGradientShift 5s linear infinite !important;
-  z-index: 10 !important;
-  border-radius: 0 !important;
-  border-top-left-radius: inherit !important;
-  border-top-right-radius: inherit !important;
-  opacity: 1 !important;
 }
 
 [data-theme='dark'] .ac-ban-title,

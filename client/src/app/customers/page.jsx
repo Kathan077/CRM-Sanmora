@@ -1392,16 +1392,6 @@ export default function CustomersPage() {
           overflow: hidden;
         }
 
-        .cp-header-card::before {
-          content: '';
-          position: absolute;
-          top: 0;
-          left: 0;
-          right: 0;
-          height: 5px;
-          background: linear-gradient(90deg, #7C3AED 0%, #3B82F6 40%, #06B6D4 75%, #10B981 100%);
-        }
-
         .cp-hdr-left {
           display: flex;
           align-items: center;
@@ -2258,6 +2248,143 @@ export default function CustomersPage() {
           border-color: #1D4ED8 !important;
           color: #FFFFFF !important;
           box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35) !important;
+        }
+
+        /* DARK MODE OVERRIDES FOR CUSTOMERS SCOPED STYLES */
+        :global([data-theme='dark']) .cp-header-card,
+        :global(.dark) .cp-header-card {
+          background: linear-gradient(135deg, rgba(15, 23, 42, 0.95) 0%, rgba(30, 41, 59, 0.9) 100%) !important;
+          border-color: rgba(167, 139, 250, 0.25) !important;
+        }
+
+        :global([data-theme='dark']) .cp-badge-pro,
+        :global(.dark) .cp-badge-pro {
+          background: rgba(167, 139, 250, 0.18) !important;
+          color: #C4B5FD !important;
+        }
+
+        :global([data-theme='dark']) .cp-count-pill,
+        :global(.dark) .cp-count-pill {
+          background: rgba(59, 130, 246, 0.18) !important;
+          color: #60A5FA !important;
+          border-color: rgba(96, 165, 250, 0.3) !important;
+        }
+
+        :global([data-theme='dark']) .cp-hdr-title,
+        :global(.dark) .cp-hdr-title,
+        :global([data-theme='dark']) .cp-card-name,
+        :global(.dark) .cp-card-name {
+          color: #F8FAFC !important;
+        }
+
+        :global([data-theme='dark']) .cp-hdr-sub,
+        :global(.dark) .cp-hdr-sub,
+        :global([data-theme='dark']) .cp-card-company,
+        :global(.dark) .cp-card-company,
+        :global([data-theme='dark']) .cp-card-lbl,
+        :global(.dark) .cp-card-lbl {
+          color: #94A3B8 !important;
+        }
+
+        :global([data-theme='dark']) .cp-card-val,
+        :global(.dark) .cp-card-val {
+          color: #E2E8F0 !important;
+        }
+
+        :global([data-theme='dark']) .cp-view-toggle,
+        :global(.dark) .cp-view-toggle {
+          background: rgba(30, 41, 59, 0.85) !important;
+          border-color: rgba(255, 255, 255, 0.14) !important;
+        }
+
+        :global([data-theme='dark']) .cp-view-btn,
+        :global(.dark) .cp-view-btn {
+          color: #94A3B8 !important;
+        }
+
+        :global([data-theme='dark']) .cp-view-btn.active,
+        :global(.dark) .cp-view-btn.active {
+          background: #0F172A !important;
+          color: #A78BFA !important;
+        }
+
+        :global([data-theme='dark']) .cp-control-bar,
+        :global(.dark) .cp-control-bar,
+        :global([data-theme='dark']) .cp-card,
+        :global(.dark) .cp-card {
+          background: rgba(15, 23, 42, 0.92) !important;
+          border-color: rgba(167, 139, 250, 0.24) !important;
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45) !important;
+        }
+
+        :global([data-theme='dark']) .cp-card.is-selected,
+        :global(.dark) .cp-card.is-selected {
+          background: linear-gradient(145deg, rgba(59, 130, 246, 0.16) 0%, rgba(15, 23, 42, 0.95) 100%) !important;
+        }
+
+        :global([data-theme='dark']) .cp-card-divider,
+        :global(.dark) .cp-card-divider {
+          background: rgba(255, 255, 255, 0.08) !important;
+        }
+
+        :global([data-theme='dark']) .cp-search-input,
+        :global(.dark) .cp-search-input {
+          background: rgba(30, 41, 59, 0.9) !important;
+          border-color: rgba(255, 255, 255, 0.16) !important;
+          color: #F8FAFC !important;
+        }
+
+        :global([data-theme='dark']) .cp-search-input:focus,
+        :global(.dark) .cp-search-input:focus {
+          background: #0F172A !important;
+          border-color: #60A5FA !important;
+        }
+
+        :global([data-theme='dark']) .cp-search-clear,
+        :global(.dark) .cp-search-clear {
+          background: rgba(51, 65, 85, 0.9) !important;
+          color: #CBD5E1 !important;
+        }
+
+        :global([data-theme='dark']) .cp-filter-pill,
+        :global(.dark) .cp-filter-pill {
+          background: rgba(30, 41, 59, 0.85) !important;
+          border-color: rgba(255, 255, 255, 0.14) !important;
+          color: #CBD5E1 !important;
+        }
+
+        :global([data-theme='dark']) .cp-filter-pill:hover,
+        :global(.dark) .cp-filter-pill:hover {
+          background: rgba(59, 130, 246, 0.2) !important;
+          border-color: #60A5FA !important;
+          color: #FFFFFF !important;
+        }
+
+        :global([data-theme='dark']) .cp-card-edit,
+        :global(.dark) .cp-card-edit {
+          background: rgba(99, 102, 241, 0.18) !important;
+          border-color: rgba(129, 140, 248, 0.35) !important;
+          color: #A5B4FD !important;
+        }
+
+        :global([data-theme='dark']) .cp-card-del,
+        :global(.dark) .cp-card-del {
+          background: rgba(239, 68, 68, 0.18) !important;
+          border-color: rgba(248, 113, 113, 0.35) !important;
+          color: #FDA4AF !important;
+        }
+
+        :global([data-theme='dark']) .cp-card-select-wrap,
+        :global(.dark) .cp-card-select-wrap {
+          background: rgba(30, 41, 59, 0.9) !important;
+          border-color: rgba(255, 255, 255, 0.22) !important;
+        }
+
+        :global([data-theme='dark']) .cp-select-all-pill,
+        :global(.dark) .cp-select-all-pill {
+          background: rgba(59, 130, 246, 0.18) !important;
+          border-color: rgba(96, 165, 250, 0.35) !important;
+          color: #93C5FD !important;
         }
 
         /* ── FLOATING BULK BAR STYLING ──────────────────────── */

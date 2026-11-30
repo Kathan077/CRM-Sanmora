@@ -377,9 +377,6 @@ export default function UserWizardModal({
     <div className="wz-backdrop">
       <div className="wz-card">
 
-        {/* ── TOP RAINBOW ACCENT ── */}
-        <div className="wz-rainbow-bar" />
-
         {/* ── HEADER NAV ── */}
         <div className="wz-header">
           <div className="wz-header-left">

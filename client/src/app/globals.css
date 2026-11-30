@@ -866,7 +866,7 @@ select option {
   overflow: hidden !important;
 }
 
-/* ── ANIMATED LINEAR GRADIENT TOP BORDER ACCENT ON DARK MODE CARDS ── */
+/* ── TOP BORDER ACCENT LINES REMOVED ON DARK MODE CARDS ── */
 [data-theme='dark'] .glass-card::before,
 [data-theme='dark'] .ac-card::before,
 [data-theme='dark'] .cih-wrapper::before,
@@ -891,21 +891,8 @@ select option {
 .dark .ucard-wrapper::before,
 .dark .ledger-hero-card::before,
 .dark .role-modal-card::before {
-  content: '' !important;
-  position: absolute !important;
-  top: 0 !important;
-  left: 0 !important;
-  right: 0 !important;
-  width: 100% !important;
-  height: 3.5px !important;
-  background: linear-gradient(90deg, #A78BFA 0%, #60A5FA 25%, #34D399 50%, #FBBF24 75%, #A78BFA 100%) !important;
-  background-size: 300% 100% !important;
-  animation: cyberGradientShift 5s linear infinite !important;
-  z-index: 10 !important;
-  border-radius: 0 !important;
-  border-top-left-radius: inherit !important;
-  border-top-right-radius: inherit !important;
-  opacity: 1 !important;
+  display: none !important;
+  content: none !important;
 }
 
 /* ── HOVER ANIMATED NEON GLOW ON DARK MODE CARDS ── */
@@ -929,6 +916,88 @@ select option {
 }
 
 /* --- ROLE & ACCESS CONTROL ENGINE DARK MODE OVERRIDES (GOD-LEVEL OBSIDIAN) --- */
+[data-theme='dark'] ::-webkit-scrollbar-track,
+.dark ::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.9);
+}
+
+[data-theme='dark'] ::-webkit-scrollbar-thumb,
+.dark ::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(167, 139, 250, 0.45) 0%, rgba(96, 165, 250, 0.45) 100%);
+  border: 2px solid #080C14;
+}
+
+[data-theme='dark'] .glass-hero,
+.dark .glass-hero {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.94) 0%, rgba(30, 41, 59, 0.88) 100%) !important;
+  border-color: rgba(167, 139, 250, 0.24) !important;
+  box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+[data-theme='dark'] .kpi-card,
+.dark .kpi-card {
+  background: rgba(15, 23, 42, 0.9) !important;
+  border-color: rgba(167, 139, 250, 0.22) !important;
+  box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.55) !important;
+}
+
+[data-theme='dark'] .btn-outline,
+.dark .btn-outline {
+  background: rgba(30, 41, 59, 0.88) !important;
+  color: #F8FAFC !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+[data-theme='dark'] .btn-outline:hover,
+.dark .btn-outline:hover {
+  background: rgba(167, 139, 250, 0.18) !important;
+  border-color: #A78BFA !important;
+  color: #FFFFFF !important;
+}
+
+[data-theme='dark'] .form-input,
+.dark .form-input {
+  background: rgba(30, 41, 59, 0.9) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: #F8FAFC !important;
+}
+
+[data-theme='dark'] .form-input::placeholder,
+.dark .form-input::placeholder {
+  color: #94A3B8 !important;
+}
+
+[data-theme='dark'] .form-input:focus,
+.dark .form-input:focus {
+  background: #0F172A !important;
+  border-color: #A78BFA !important;
+  box-shadow: 0 0 0 4px rgba(167, 139, 250, 0.25) !important;
+}
+
+[data-theme='dark'] .table-container,
+.dark .table-container {
+  background: rgba(15, 23, 42, 0.9) !important;
+  border-color: rgba(167, 139, 250, 0.2) !important;
+}
+
+[data-theme='dark'] .custom-table th,
+.dark .custom-table th {
+  background: rgba(30, 41, 59, 0.92) !important;
+  color: #CBD5E1 !important;
+  border-bottom-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+[data-theme='dark'] .custom-table td,
+.dark .custom-table td {
+  color: #F8FAFC !important;
+  border-bottom-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+[data-theme='dark'] .custom-table tbody tr:hover td,
+.dark .custom-table tbody tr:hover td {
+  background: rgba(167, 139, 250, 0.08) !important;
+}
+
 [data-theme='dark'] .glass-panel,
 .dark .glass-panel {
   background: rgba(15, 23, 42, 0.92) !important;
@@ -1354,6 +1423,13 @@ select {
   color: #0F172A !important;
   border-radius: 12px !important;
   cursor: pointer !important;
+}
+
+[data-theme='dark'] select,
+.dark select {
+  color: #F8FAFC !important;
+  background-color: #1E293B !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
 }
 
 select option {

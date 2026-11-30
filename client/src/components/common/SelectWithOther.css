@@ -247,9 +247,31 @@
 }
 
 [data-theme='dark'] .swo-trigger-btn:hover,
-.dark .swo-trigger-btn:hover {
+.dark .swo-trigger-btn:hover,
+[data-theme='dark'] .swo-trigger-btn.is-active,
+.dark .swo-trigger-btn.is-active {
   border-color: #A78BFA !important;
   background: #0F172A !important;
+  box-shadow: 0 0 0 3.5px rgba(167, 139, 250, 0.22), 0 6px 18px rgba(0, 0, 0, 0.45) !important;
+}
+
+[data-theme='dark'] .swo-trigger-arrow,
+.dark .swo-trigger-arrow {
+  color: #94A3B8 !important;
+}
+
+[data-theme='dark'] .swo-btn-back,
+.dark .swo-btn-back {
+  background: rgba(30, 41, 59, 0.9) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: #CBD5E1 !important;
+}
+
+[data-theme='dark'] .swo-btn-back:hover,
+.dark .swo-btn-back:hover {
+  background: rgba(51, 65, 85, 0.95) !important;
+  color: #F8FAFC !important;
+  border-color: #A78BFA !important;
 }
 
 [data-theme='dark'] .swo-popover-card,

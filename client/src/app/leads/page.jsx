@@ -644,6 +644,43 @@ export default function LeadsPage() {
           margin-top: 24px;
         }
 
+        /* DARK MODE OVERRIDES */
+        :global([data-theme='dark']) .count-pill,
+        :global(.dark) .count-pill {
+          background: rgba(15, 23, 42, 0.85);
+          color: #F8FAFC;
+          border: 1px solid rgba(255, 255, 255, 0.14);
+        }
+
+        :global([data-theme='dark']) .lead-card,
+        :global(.dark) .lead-card {
+          background: rgba(15, 23, 42, 0.92);
+          border-color: rgba(167, 139, 250, 0.22);
+          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+        }
+
+        :global([data-theme='dark']) .fup-remind-tag,
+        :global(.dark) .fup-remind-tag {
+          background: rgba(16, 185, 129, 0.16);
+          color: #34D399;
+          border-color: rgba(52, 211, 153, 0.32);
+        }
+
+        :global([data-theme='dark']) .move-pill,
+        :global(.dark) .move-pill {
+          background: rgba(30, 41, 59, 0.85);
+          color: #CBD5E1;
+          border-color: rgba(255, 255, 255, 0.12);
+        }
+
+        :global([data-theme='dark']) .modal-card,
+        :global(.dark) .modal-card {
+          background: #0F172A;
+          border: 1px solid rgba(167, 139, 250, 0.28);
+          color: #F8FAFC;
+          box-shadow: 0 25px 60px rgba(0, 0, 0, 0.75);
+        }
+
         @media (max-width: 1024px) {
           .crm-main-content {
             margin-left: 0 !important;

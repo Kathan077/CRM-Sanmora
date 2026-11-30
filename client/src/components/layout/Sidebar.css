@@ -498,6 +498,42 @@
   color: #A78BFA !important;
 }
 
+[data-theme='dark'] .sidebar-theme-wrapper,
+.dark .sidebar-theme-wrapper {
+  border-top-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+[data-theme='dark'] .sidebar-theme-btn,
+.dark .sidebar-theme-btn {
+  background: rgba(30, 41, 59, 0.85) !important;
+  border-color: rgba(167, 139, 250, 0.28) !important;
+  color: #F8FAFC !important;
+}
+
+[data-theme='dark'] .sidebar-theme-btn:hover,
+.dark .sidebar-theme-btn:hover {
+  background: rgba(167, 139, 250, 0.2) !important;
+  border-color: #A78BFA !important;
+}
+
+[data-theme='dark'] .logout-btn,
+.dark .logout-btn {
+  color: #94A3B8 !important;
+}
+
+[data-theme='dark'] .logout-btn:hover,
+.dark .logout-btn:hover {
+  background: rgba(244, 63, 94, 0.2) !important;
+  color: #FB7185 !important;
+}
+
+[data-theme='dark'] .mobile-sidebar-close-btn,
+.dark .mobile-sidebar-close-btn {
+  background: rgba(30, 41, 59, 0.9) !important;
+  border-color: rgba(167, 139, 250, 0.3) !important;
+  color: #E2E8F0 !important;
+}
+
 /* ══════════════════════════════════════════════════════════════════════
    MOBILE & TABLET RESPONSIVE SIDEBAR DRAWER (SCREEN WIDTH <= 1024PX)
    ══════════════════════════════════════════════════════════════════════ */

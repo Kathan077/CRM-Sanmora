@@ -189,8 +189,21 @@
 }
 
 [data-theme='dark'] .pro-filter-btn:hover,
-.dark .pro-filter-btn:hover {
+.dark .pro-filter-btn:hover,
+[data-theme='dark'] .pro-filter-btn.is-active,
+.dark .pro-filter-btn.is-active {
   border-color: #A78BFA !important;
+  box-shadow: 0 0 0 3.5px rgba(167, 139, 250, 0.22), 0 6px 18px rgba(0, 0, 0, 0.45) !important;
+}
+
+[data-theme='dark'] .pro-filter-chevron,
+.dark .pro-filter-chevron {
+  color: #94A3B8 !important;
+}
+
+[data-theme='dark'] .pro-option-icon,
+.dark .pro-option-icon {
+  color: #94A3B8 !important;
 }
 
 [data-theme='dark'] .pro-filter-card,

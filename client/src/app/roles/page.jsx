@@ -346,7 +346,6 @@ export default function RolesPage() {
       <main className={`crm-main-content ${sidebarCollapsed ? 'collapsed' : ''}`}>
         {/* Page Hero Header */}
         <div className="page-action-header ultra-hero animate-fade-in">
-          <div className="hero-top-rainbow-bar" />
           <div className="hero-glow-accent" />
           <div className="header-info">
             <div className="badge-row">
@@ -801,17 +800,6 @@ export default function RolesPage() {
           overflow: hidden;
           border: 1px solid rgba(99, 102, 241, 0.18);
           box-shadow: 0 10px 30px -8px rgba(99, 102, 241, 0.12);
-        }
-
-        .hero-top-rainbow-bar {
-          position: absolute;
-          top: 0;
-          left: 0;
-          right: 0;
-          height: 4px;
-          background: linear-gradient(90deg, #6366F1 0%, #3B82F6 50%, #10B981 100%);
-          border-top-left-radius: inherit;
-          border-top-right-radius: inherit;
         }
 
         .hero-glow-accent {
@@ -2183,6 +2171,112 @@ export default function RolesPage() {
         .spin-icon {
           animation: spin 1.5s linear infinite;
           color: #6366F1;
+        }
+
+        /* DARK MODE OVERRIDES FOR ROLES PAGE */
+        :global([data-theme='dark']) .crm-layout,
+        :global(.dark) .crm-layout {
+          background: transparent !important;
+        }
+
+        :global([data-theme='dark']) .ultra-hero,
+        :global(.dark) .ultra-hero {
+          background: linear-gradient(135deg, rgba(15, 23, 42, 0.94) 0%, rgba(30, 27, 75, 0.9) 50%, rgba(15, 23, 42, 0.94) 100%) !important;
+          border-color: rgba(167, 139, 250, 0.25) !important;
+          box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55) !important;
+        }
+
+        :global([data-theme='dark']) .ultra-live-badge,
+        :global(.dark) .ultra-live-badge {
+          background: rgba(30, 41, 59, 0.9) !important;
+          color: #A78BFA !important;
+          border-color: rgba(167, 139, 250, 0.35) !important;
+        }
+
+        :global([data-theme='dark']) .hero-title-text,
+        :global(.dark) .hero-title-text {
+          color: #F8FAFC !important;
+        }
+
+        :global([data-theme='dark']) .hero-desc,
+        :global(.dark) .hero-desc {
+          color: #CBD5E1 !important;
+        }
+
+        :global([data-theme='dark']) .role-tabs-bar,
+        :global(.dark) .role-tabs-bar {
+          background: rgba(15, 23, 42, 0.92) !important;
+          border-color: rgba(167, 139, 250, 0.2) !important;
+          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4) !important;
+        }
+
+        :global([data-theme='dark']) .kpi-card,
+        :global(.dark) .kpi-card,
+        :global([data-theme='dark']) .ultra-role-card,
+        :global(.dark) .ultra-role-card,
+        :global([data-theme='dark']) .user-selector-sidebar,
+        :global(.dark) .user-selector-sidebar,
+        :global([data-theme='dark']) .user-matrix-editor,
+        :global(.dark) .user-matrix-editor,
+        :global([data-theme='dark']) .user-group-card,
+        :global(.dark) .user-group-card,
+        :global([data-theme='dark']) .loading-box,
+        :global(.dark) .loading-box {
+          background: rgba(15, 23, 42, 0.92) !important;
+          border-color: rgba(167, 139, 250, 0.2) !important;
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5) !important;
+          color: #CBD5E1 !important;
+        }
+
+        :global([data-theme='dark']) .search-input,
+        :global(.dark) .search-input,
+        :global([data-theme='dark']) .role-select-filter,
+        :global(.dark) .role-select-filter {
+          background: rgba(30, 41, 59, 0.9) !important;
+          border-color: rgba(255, 255, 255, 0.16) !important;
+          color: #F8FAFC !important;
+        }
+
+        :global([data-theme='dark']) .user-list-item,
+        :global(.dark) .user-list-item,
+        :global([data-theme='dark']) .legend-and-stats,
+        :global(.dark) .legend-and-stats {
+          background: rgba(30, 41, 59, 0.65) !important;
+          border-color: rgba(255, 255, 255, 0.1) !important;
+        }
+
+        :global([data-theme='dark']) .user-list-item:hover,
+        :global(.dark) .user-list-item:hover {
+          background: rgba(167, 139, 250, 0.16) !important;
+          border-color: rgba(167, 139, 250, 0.35) !important;
+        }
+
+        :global([data-theme='dark']) .u-perm-card.disabled,
+        :global(.dark) .u-perm-card.disabled {
+          background: rgba(30, 41, 59, 0.55) !important;
+          border-color: rgba(255, 255, 255, 0.1) !important;
+        }
+
+        :global([data-theme='dark']) .u-perm-card.disabled:hover,
+        :global(.dark) .u-perm-card.disabled:hover {
+          background: rgba(30, 41, 59, 0.9) !important;
+        }
+
+        :global([data-theme='dark']) .bg-none,
+        :global(.dark) .bg-none {
+          background: rgba(51, 65, 85, 0.9) !important;
+          color: #CBD5E1 !important;
+        }
+
+        :global([data-theme='dark']) .modal-card,
+        :global(.dark) .modal-card {
+          background: #0F172A !important;
+          border-color: rgba(167, 139, 250, 0.28) !important;
+        }
+
+        :global([data-theme='dark']) .modal-header,
+        :global(.dark) .modal-header {
+          border-bottom-color: rgba(255, 255, 255, 0.12) !important;
         }
 
         @media (max-width: 1024px) {

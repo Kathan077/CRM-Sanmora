@@ -61,16 +61,6 @@
   transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.ledger-hero-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: linear-gradient(90deg, #7C3AED 0%, #6366F1 50%, #06B6D4 100%);
-}
-
 .ledger-hero-left {
   display: flex;
   flex-direction: column;

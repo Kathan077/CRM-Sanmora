@@ -82,8 +82,6 @@ export default function LoginPage() {
           transition: tilt.x === 0 ? 'transform 0.5s ease-out' : 'transform 0.1s ease-out'
         }}
       >
-        <div className="card-top-shine"></div>
-
         <div className="login-header">
           <div className="brand-badge-icon">
             <Sparkles className="sparkle-icon" />
@@ -243,21 +241,6 @@ export default function LoginPage() {
           overflow: hidden;
           will-change: transform;
           animation: cardEntrance 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-        }
-
-        .card-top-shine {
-          position: absolute;
-          top: 0;
-          left: 0;
-          right: 0;
-          height: 2px;
-          background: linear-gradient(90deg, 
-            transparent 0%, 
-            rgba(124, 58, 237, 0.8) 30%, 
-            rgba(6, 182, 212, 0.8) 70%, 
-            transparent 100%
-          );
-          animation: shimmerLine 3s infinite linear;
         }
 
         @keyframes cardEntrance {
@@ -512,6 +495,50 @@ export default function LoginPage() {
 
         @keyframes spin {
           to { transform: rotate(360deg); }
+        }
+
+        /* DARK MODE OVERRIDES */
+        :global([data-theme='dark']) .login-glass-card,
+        :global(.dark) .login-glass-card {
+          background: rgba(15, 23, 42, 0.9);
+          border-color: rgba(167, 139, 250, 0.28);
+          box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.75), 0 0 35px rgba(167, 139, 250, 0.16);
+        }
+
+        :global([data-theme='dark']) .login-title,
+        :global(.dark) .login-title {
+          color: #F8FAFC;
+        }
+
+        :global([data-theme='dark']) .login-subtitle,
+        :global(.dark) .login-subtitle {
+          color: #94A3B8;
+        }
+
+        :global([data-theme='dark']) .form-label,
+        :global(.dark) .form-label {
+          color: #CBD5E1;
+        }
+
+        :global([data-theme='dark']) .form-input,
+        :global(.dark) .form-input {
+          background: rgba(30, 41, 59, 0.92);
+          border-color: rgba(167, 139, 250, 0.28);
+          color: #F8FAFC;
+        }
+
+        :global([data-theme='dark']) .form-input:focus,
+        :global(.dark) .form-input:focus {
+          background: #0F172A;
+          border-color: #A78BFA;
+          box-shadow: 0 0 0 4px rgba(167, 139, 250, 0.22);
+        }
+
+        :global([data-theme='dark']) .error-alert,
+        :global(.dark) .error-alert {
+          background: rgba(244, 63, 94, 0.16);
+          border-color: rgba(251, 113, 133, 0.38);
+          color: #FDA4AF;
         }
 
         @media (max-width: 480px) {

@@ -208,16 +208,6 @@
   overflow: hidden;
 }
 
-.ac-header-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: linear-gradient(90deg, #7C3AED 0%, #3B82F6 40%, #06B6D4 75%, #10B981 100%);
-}
-
 .ac-hdr-left {
   display: flex;
   align-items: center;
@@ -548,7 +538,6 @@ select.ac-select-filter option {
   overflow-x: auto;
   border-radius: 18px;
   border: 1px solid var(--ac-card-border);
-  border-top: 3px solid #8B5CF6;
   background: var(--ac-card-bg);
   box-shadow: var(--ac-shadow);
 }

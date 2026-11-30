@@ -933,7 +933,6 @@
 .lcm-followup-box {
   background: linear-gradient(135deg, #FFFFFF 0%, #F8FAFC 100%) !important;
   border: 1.5px solid #E2E8F0 !important;
-  border-top: 3px solid #2563EB !important;
   border-radius: 20px !important;
   padding: 20px !important;
   display: flex !important;
@@ -1270,6 +1269,35 @@
 .dark .lcm-textarea:focus {
   background: #0F172A !important;
   border-color: #A78BFA !important;
+}
+
+[data-theme='dark'] .lcm-input-readonly,
+.dark .lcm-input-readonly {
+  background: rgba(15, 23, 42, 0.7) !important;
+  color: #94A3B8 !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+[data-theme='dark'] .lcm-input-wrap.is-valid .lcm-input,
+.dark .lcm-input-wrap.is-valid .lcm-input,
+[data-theme='dark'] .lcm-input-wrap.is-valid .lcm-select,
+.dark .lcm-input-wrap.is-valid .lcm-select,
+[data-theme='dark'] .lcm-input-wrap.is-valid .lcm-textarea,
+.dark .lcm-input-wrap.is-valid .lcm-textarea {
+  background: #1E293B !important;
+  border-color: #60A5FA !important;
+  color: #F8FAFC !important;
+}
+
+[data-theme='dark'] .lcm-input-wrap.is-invalid .lcm-input,
+.dark .lcm-input-wrap.is-invalid .lcm-input,
+[data-theme='dark'] .lcm-input-wrap.is-invalid .lcm-select,
+.dark .lcm-input-wrap.is-invalid .lcm-select,
+[data-theme='dark'] .lcm-input-wrap.is-invalid .lcm-textarea,
+.dark .lcm-input-wrap.is-invalid .lcm-textarea {
+  background: rgba(127, 29, 29, 0.22) !important;
+  border-color: #FB7185 !important;
+  color: #F8FAFC !important;
 }
 
 /* Status option cards on right panel */
