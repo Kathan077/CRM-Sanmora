@@ -16,18 +16,28 @@ export default function ParticleCanvas() {
     if (!canvas) return;
 
 
-    const ctx = canvas.getContext('2d');
+    // Skip heavy canvas animation if user prefers reduced motion
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      return;
+    }
+
+    const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
 
     let animationFrameId;
-    let width = (canvas.width = window.innerWidth);
-    let height = (canvas.height = window.innerHeight);
+    const isLowEndDevice = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) || window.innerWidth < 768;
+    const dpr = isLowEndDevice ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // Mouse tracker
     const mouse = {
       x: -1000,
       y: -1000,
-      radius: 180,
+      radius: 160,
       active: false
     };
 
@@ -42,13 +52,12 @@ export default function ParticleCanvas() {
       'rgba(16, 185, 129, '  // Cyber Emerald
     ];
 
-    // Responsive particle density
+    // Lightweight responsive particle density tuned for smooth performance even on low-end devices
     const getParticleCount = () => {
-      if (window.innerWidth < 640) return 45;
-      if (window.innerWidth < 1024) return 65;
-      return 95;
+      if (window.innerWidth < 640) return 18;
+      if (isLowEndDevice || window.innerWidth < 1024) return 26;
+      return 42;
     };
-
 
     class Particle {
       constructor() {
@@ -58,61 +67,55 @@ export default function ParticleCanvas() {
       reset() {
         this.x = Math.random() * width;
         this.y = Math.random() * height;
-        this.vx = (Math.random() - 0.5) * 0.7;
-        this.vy = (Math.random() - 0.5) * 0.7;
-        this.baseRadius = Math.random() * 2.2 + 1.2;
+        this.vx = (Math.random() - 0.5) * 0.6;
+        this.vy = (Math.random() - 0.5) * 0.6;
+        this.baseRadius = Math.random() * 2 + 1.2;
         this.radius = this.baseRadius;
         this.colorBase = colors[Math.floor(Math.random() * colors.length)];
-        this.alpha = Math.random() * 0.5 + 0.3;
+        this.alpha = Math.random() * 0.45 + 0.35;
+        this.fillStyleCached = `${this.colorBase}${this.alpha.toFixed(2)})`;
+        this.glowStyleCached = `${this.colorBase}${(this.alpha * 0.25).toFixed(2)})`;
         this.pulseSpeed = Math.random() * 0.02 + 0.008;
         this.pulseAngle = Math.random() * Math.PI * 2;
       }
 
       update() {
-        // Natural movement
         this.x += this.vx;
         this.y += this.vy;
 
-        // Screen bounce with soft margin
         if (this.x < 0 || this.x > width) this.vx *= -1;
         if (this.y < 0 || this.y > height) this.vy *= -1;
 
-        // Subtle pulsing
         this.pulseAngle += this.pulseSpeed;
-        this.radius = this.baseRadius + Math.sin(this.pulseAngle) * 0.8;
+        this.radius = this.baseRadius + Math.sin(this.pulseAngle) * 0.6;
 
-        // Mouse gravity & interaction
         if (mouse.active) {
           const dx = mouse.x - this.x;
           const dy = mouse.y - this.y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
+          const distSq = dx * dx + dy * dy;
+          const maxR = mouse.radius;
 
-          if (dist < mouse.radius) {
-            const force = (mouse.radius - dist) / mouse.radius;
-            const angle = Math.atan2(dy, dx);
-            // Magnetic drift towards mouse
-            this.x += Math.cos(angle) * force * 1.2;
-            this.y += Math.sin(angle) * force * 1.2;
-            // Radius grow on cursor hover
-            this.radius = this.baseRadius + force * 2.5;
+          if (distSq < maxR * maxR && distSq > 1) {
+            const dist = Math.sqrt(distSq);
+            const force = (maxR - dist) / maxR;
+            this.x += (dx / dist) * force * 1.1;
+            this.y += (dy / dist) * force * 1.1;
+            this.radius = this.baseRadius + force * 2;
           }
         }
       }
 
       draw() {
+        const r = Math.max(0.6, this.radius);
+        // Outer soft halo (avoids expensive per-particle createRadialGradient every frame)
         ctx.beginPath();
-        ctx.arc(this.x, this.y, Math.max(0.5, this.radius), 0, Math.PI * 2);
-        
-        // Soft glowing particle effect
-        const gradient = ctx.createRadialGradient(
-          this.x, this.y, 0,
-          this.x, this.y, Math.max(1, this.radius * 2.5)
-        );
-        gradient.addColorStop(0, this.colorBase + this.alpha + ')');
-        gradient.addColorStop(0.5, this.colorBase + (this.alpha * 0.4) + ')');
-        gradient.addColorStop(1, this.colorBase + '0)');
+        ctx.arc(this.x, this.y, r * 2.1, 0, Math.PI * 2);
+        ctx.fillStyle = this.glowStyleCached;
+        ctx.fill();
 
-        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = this.fillStyleCached;
         ctx.fill();
       }
     }
@@ -121,14 +124,11 @@ export default function ParticleCanvas() {
 
     // Resize handler
     const handleResize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       width = window.innerWidth;
       height = window.innerHeight;
-
       canvas.width = width * dpr;
       canvas.height = height * dpr;
-      ctx.scale(dpr, dpr);
-
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       particles = Array.from({ length: getParticleCount() }, () => new Particle());
     };
 
@@ -144,42 +144,51 @@ export default function ParticleCanvas() {
     };
 
     const handleClick = (e) => {
+      if (shockwaves.length > 5) shockwaves.shift();
       shockwaves.push({
         x: e.clientX,
         y: e.clientY,
         radius: 5,
-        maxRadius: 140,
-        alpha: 0.75,
+        maxRadius: 120,
+        alpha: 0.7,
         color: colors[Math.floor(Math.random() * colors.length)]
       });
     };
 
     window.addEventListener('resize', handleResize);
-    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
     window.addEventListener('mouseleave', handleMouseLeave);
-    window.addEventListener('click', handleClick);
+    window.addEventListener('click', handleClick, { passive: true });
 
-    handleResize();
+    // Throttled ~30fps render loop (smooth visuals with 50%+ lower CPU/GPU usage)
+    const maxConnectDist = 115;
+    const maxConnectDistSq = maxConnectDist * maxConnectDist;
+    const mouseRadiusSq = mouse.radius * mouse.radius;
+    let lastFrameTime = 0;
 
-    // Main 60fps Render Loop
-    const render = () => {
+    const render = (now = 0) => {
+      animationFrameId = requestAnimationFrame(render);
+      if (document.hidden || (now - lastFrameTime) < 32) return;
+      lastFrameTime = now;
+
       ctx.clearRect(0, 0, width, height);
 
-      // Draw particle connections (Constellation Neural Grid)
-      const maxConnectDist = 120;
+      // Draw particle connections using squared distance check (skip sqrt when out of range)
+      ctx.lineWidth = 0.8;
       for (let i = 0; i < particles.length; i++) {
+        const pi = particles[i];
         for (let j = i + 1; j < particles.length; j++) {
-          const dx = particles[i].x - particles[j].x;
-          const dy = particles[i].y - particles[j].y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
+          const pj = particles[j];
+          const dx = pi.x - pj.x;
+          const dy = pi.y - pj.y;
+          const distSq = dx * dx + dy * dy;
 
-          if (dist < maxConnectDist) {
-            const lineAlpha = (1 - dist / maxConnectDist) * 0.25;
+          if (distSq < maxConnectDistSq) {
+            const lineAlpha = (1 - Math.sqrt(distSq) / maxConnectDist) * 0.22;
             ctx.beginPath();
-            ctx.moveTo(particles[i].x, particles[i].y);
-            ctx.lineTo(particles[j].x, particles[j].y);
-            ctx.strokeStyle = `rgba(124, 58, 237, ${lineAlpha})`;
-            ctx.lineWidth = 0.8;
+            ctx.moveTo(pi.x, pi.y);
+            ctx.lineTo(pj.x, pj.y);
+            ctx.strokeStyle = `rgba(124, 58, 237, ${lineAlpha.toFixed(2)})`;
             ctx.stroke();
           }
         }
@@ -187,34 +196,35 @@ export default function ParticleCanvas() {
 
       // Connect to mouse if active
       if (mouse.active) {
+        ctx.lineWidth = 1.1;
         for (let i = 0; i < particles.length; i++) {
-          const dx = mouse.x - particles[i].x;
-          const dy = mouse.y - particles[i].y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
+          const pi = particles[i];
+          const dx = mouse.x - pi.x;
+          const dy = mouse.y - pi.y;
+          const distSq = dx * dx + dy * dy;
 
-          if (dist < mouse.radius) {
-            const lineAlpha = (1 - dist / mouse.radius) * 0.45;
+          if (distSq < mouseRadiusSq) {
+            const lineAlpha = (1 - Math.sqrt(distSq) / mouse.radius) * 0.4;
             ctx.beginPath();
-            ctx.moveTo(particles[i].x, particles[i].y);
+            ctx.moveTo(pi.x, pi.y);
             ctx.lineTo(mouse.x, mouse.y);
-            ctx.strokeStyle = `rgba(6, 182, 212, ${lineAlpha})`;
-            ctx.lineWidth = 1.2;
+            ctx.strokeStyle = `rgba(6, 182, 212, ${lineAlpha.toFixed(2)})`;
             ctx.stroke();
           }
         }
       }
 
       // Update & draw particles
-      particles.forEach((p) => {
-        p.update();
-        p.draw();
-      });
+      for (let i = 0; i < particles.length; i++) {
+        particles[i].update();
+        particles[i].draw();
+      }
 
       // Render Click Shockwaves
       for (let i = shockwaves.length - 1; i >= 0; i--) {
         const sw = shockwaves[i];
-        sw.radius += 4.5;
-        sw.alpha -= 0.02;
+        sw.radius += 5;
+        sw.alpha -= 0.03;
 
         if (sw.alpha <= 0 || sw.radius >= sw.maxRadius) {
           shockwaves.splice(i, 1);
@@ -223,15 +233,13 @@ export default function ParticleCanvas() {
 
         ctx.beginPath();
         ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
-        ctx.strokeStyle = sw.color + sw.alpha + ')';
+        ctx.strokeStyle = sw.color + sw.alpha.toFixed(2) + ')';
         ctx.lineWidth = 2;
         ctx.stroke();
       }
-
-      animationFrameId = requestAnimationFrame(render);
     };
 
-    render();
+    animationFrameId = requestAnimationFrame(render);
 
     return () => {
       window.removeEventListener('resize', handleResize);

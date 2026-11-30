@@ -926,9 +926,7 @@
 /* --- HEADER DARK MODE OVERRIDES --- */
 [data-theme='dark'] .crm-header,
 .dark .crm-header {
-  background: rgba(14, 19, 31, 0.96) !important;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: rgba(14, 19, 31, 0.98) !important;
   border-bottom-color: rgba(167, 139, 250, 0.22) !important;
   box-shadow: 0 4px 25px rgba(0, 0, 0, 0.55) !important;
 }

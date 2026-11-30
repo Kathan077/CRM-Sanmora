@@ -106,10 +106,10 @@ function Header({ title = 'Dashboard' }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Global Search Engine across 4 Categories
-  const searchResults = useCallback(() => {
+  // Global Search Engine across 4 Categories (only executes when search dropdown is active with query)
+  const searchResults = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    if (!q) return { leads: [], followups: [], tasks: [], users: [], total: 0 };
+    if (!isOpen || !q) return { leads: [], followups: [], tasks: [], users: [], total: 0 };
 
     // 1. Search Leads / Customers
     const leads = filterByRole(getStoredLeads(), user, systemUsers).filter(l => {
@@ -149,11 +149,56 @@ function Header({ title = 'Dashboard' }) {
 
     const total = leads.length + followups.length + tasks.length + users.length;
     return { leads, followups, tasks, users, total };
-  }, [searchQuery, systemUsers])();
+  }, [isOpen, searchQuery, user, systemUsers]);
 
-  // ⚡ REAL-TIME ACTION NOTIFICATIONS ENGINE (Flow, Tasks, Leads)
-  const notifications = useMemo(() => {
+  // ⚡ REAL-TIME ACTION NOTIFICATIONS ENGINE (Lightweight ID pass when closed; full items when popover opens)
+  const notificationIdsOnly = useMemo(() => {
     if (!mounted) return [];
+    const ids = [];
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    const followups = filterByRole(getStoredFollowups(), user, systemUsers);
+    const tasks = filterByRole(getStoredTasks(), user, systemUsers);
+    const leads = filterByRole(getStoredLeads(), user, systemUsers);
+
+    for (let i = 0; i < followups.length; i++) {
+      const f = followups[i];
+      const rawStatus = String(f.status || '').toLowerCase();
+      const rawLeadStatus = String(f.leadStatus || '').toLowerCase();
+      const rawNotes = String(f.notes || '').toLowerCase();
+      if (
+        rawStatus === 'no followup' || rawStatus === 'closed' || rawStatus === 'completed' ||
+        rawLeadStatus.includes('cold') || rawLeadStatus.includes('cancel') || rawLeadStatus.includes('done') ||
+        rawLeadStatus.includes('won') || rawLeadStatus.includes('lost') ||
+        rawNotes.includes('deal done') || rawNotes.includes('deal cancelled') || rawNotes.includes('cold lead')
+      ) continue;
+      const targetNextDate = (f.nextFollowupDate && f.nextFollowupDate !== '—') ? f.nextFollowupDate : null;
+      if (targetNextDate && targetNextDate <= todayStr) {
+        ids.push(`notif-fup-${f.id || f.leadId}`);
+      }
+    }
+
+    for (let i = 0; i < tasks.length; i++) {
+      const t = tasks[i];
+      if (!t.completed && t.status !== 'Completed' && t.status !== 'Done') {
+        ids.push(`notif-task-${t.id}`);
+      }
+    }
+
+    const maxLeads = Math.min(leads.length, 5);
+    for (let i = 0; i < maxLeads; i++) {
+      const l = leads[i];
+      const rawLeadStatus = String(l.leadStatus || l.status || '').toLowerCase();
+      if (!rawLeadStatus.includes('cold') && !rawLeadStatus.includes('cancel') && !rawLeadStatus.includes('lost')) {
+        ids.push(`notif-lead-${l.id}`);
+      }
+    }
+
+    return ids;
+  }, [refreshTrigger, mounted, user, systemUsers]);
+
+  const notifications = useMemo(() => {
+    if (!mounted || !isNotifOpen) return [];
     const list = [];
     const todayStr = new Date().toISOString().split('T')[0];
 
@@ -251,11 +296,15 @@ function Header({ title = 'Dashboard' }) {
     });
 
     return list;
-  }, [refreshTrigger, mounted, user, systemUsers]);
+  }, [isNotifOpen, refreshTrigger, mounted, user, systemUsers]);
 
   const unreadCount = useMemo(() => {
-    return notifications.filter(n => !readNotifIds.has(n.id)).length;
-  }, [notifications, readNotifIds]);
+    let cnt = 0;
+    for (let i = 0; i < notificationIdsOnly.length; i++) {
+      if (!readNotifIds.has(notificationIdsOnly[i])) cnt++;
+    }
+    return cnt;
+  }, [notificationIdsOnly, readNotifIds]);
 
   const filteredNotifs = useMemo(() => {
     if (notifFilter === 'all') return notifications;
@@ -608,7 +657,7 @@ function Header({ title = 'Dashboard' }) {
                     <span className="empty-sub">No pending flow, task or lead action notifications right now.</span>
                   </div>
                 ) : (
-                  filteredNotifs.map(notif => {
+                  filteredNotifs.slice(0, 60).map(notif => {
                     const isRead = readNotifIds.has(notif.id);
 
                     return (

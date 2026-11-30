@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback, useDeferredValue } from 'react';
+import dynamic from 'next/dynamic';
 import Sidebar from '../../components/layout/Sidebar';
 import Header from '../../components/layout/Header';
 import { useAuth } from '../../context/AuthContext';
@@ -16,7 +17,7 @@ import {
   formatDateDMY
 } from '../../utils/crmStore';
 import { userService } from '../../services/user.service';
-import LeadCustomerModal from '../../components/customers/LeadCustomerModal';
+const LeadCustomerModal = dynamic(() => import('../../components/customers/LeadCustomerModal'), { ssr: false });
 import SelectWithOther from '../../components/common/SelectWithOther';
 import {
   Wallet, Plus, Trash2, Printer, Search, Pencil,

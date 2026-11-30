@@ -14,9 +14,6 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
-  
-  const cardRef = useRef(null);
-  const [tilt, setTilt] = useState({ x: 0, y: 0 });
 
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -27,21 +24,6 @@ export default function LoginPage() {
       }
     }
   }, []);
-
-  const handleMouseMove = (e) => {
-    if (!cardRef.current) return;
-    const rect = cardRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left - rect.width / 2;
-    const y = e.clientY - rect.top - rect.height / 2;
-    setTilt({
-      x: (y / rect.height) * -8,
-      y: (x / rect.width) * 8
-    });
-  };
-
-  const handleMouseLeave = () => {
-    setTilt({ x: 0, y: 0 });
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -72,16 +54,7 @@ export default function LoginPage() {
       <div className="login-ambient-orb orb-2"></div>
 
 
-      <div
-        ref={cardRef}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
-        className="login-glass-card"
-        style={{
-          transform: `perspective(1000px) rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)`,
-          transition: tilt.x === 0 ? 'transform 0.5s ease-out' : 'transform 0.1s ease-out'
-        }}
-      >
+      <div className="login-glass-card">
         <div className="login-header">
           <div className="brand-badge-icon">
             <Sparkles className="sparkle-icon" />
@@ -196,40 +169,32 @@ export default function LoginPage() {
         .login-ambient-orb {
           position: absolute;
           border-radius: 50%;
-          filter: blur(80px);
-          opacity: 0.35;
+          opacity: 0.28;
           pointer-events: none;
-          animation: floatOrb 12s ease-in-out infinite alternate;
         }
 
         .orb-1 {
-          width: 400px;
-          height: 400px;
-          background: radial-gradient(circle, #7C3AED 0%, rgba(124, 58, 237, 0) 70%);
-          top: 15%;
-          left: 20%;
+          width: 440px;
+          height: 440px;
+          background: radial-gradient(circle, rgba(124, 58, 237, 0.35) 0%, rgba(124, 58, 237, 0) 70%);
+          top: 12%;
+          left: 18%;
         }
 
         .orb-2 {
-          width: 350px;
-          height: 350px;
-          background: radial-gradient(circle, #06B6D4 0%, rgba(6, 182, 212, 0) 70%);
-          bottom: 15%;
-          right: 20%;
-          animation-delay: -6s;
-        }
-
-        @keyframes floatOrb {
-          0% { transform: translate(0, 0) scale(1); }
-          100% { transform: translate(40px, -30px) scale(1.15); }
+          width: 390px;
+          height: 390px;
+          background: radial-gradient(circle, rgba(6, 182, 212, 0.32) 0%, rgba(6, 182, 212, 0) 70%);
+          bottom: 12%;
+          right: 18%;
         }
 
         .login-glass-card {
           width: 100%;
           max-width: 450px;
-          background: rgba(255, 255, 255, 0.88);
-          backdrop-filter: blur(28px);
-          -webkit-backdrop-filter: blur(28px);
+          background: rgba(255, 255, 255, 0.94);
+          backdrop-filter: blur(8px);
+          -webkit-backdrop-filter: blur(8px);
           border: 1px solid rgba(124, 58, 237, 0.2);
           box-shadow: 
             0 25px 60px -15px rgba(124, 58, 237, 0.2),
@@ -239,8 +204,7 @@ export default function LoginPage() {
           padding: 44px;
           position: relative;
           overflow: hidden;
-          will-change: transform;
-          animation: cardEntrance 0.7s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+          animation: cardEntrance 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
         }
 
         @keyframes cardEntrance {

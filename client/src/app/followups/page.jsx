@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import Sidebar from '../../components/layout/Sidebar';
 import Header from '../../components/layout/Header';
-import LeadCustomerModal from '../../components/customers/LeadCustomerModal';
-import ManageFollowUpModal from '../../components/customers/ManageFollowUpModal';
+const LeadCustomerModal = dynamic(() => import('../../components/customers/LeadCustomerModal'), { ssr: false });
+const ManageFollowUpModal = dynamic(() => import('../../components/customers/ManageFollowUpModal'), { ssr: false });
 import ProFilterDropdown from '../../components/common/ProFilterDropdown';
 import DateInputDMY from '../../components/common/DateInputDMY';
 import ExpandableNote from '../../components/common/ExpandableNote';

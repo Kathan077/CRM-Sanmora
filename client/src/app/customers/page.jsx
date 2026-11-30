@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import Sidebar from '../../components/layout/Sidebar';
 import Header from '../../components/layout/Header';
-import LeadCustomerModal from '../../components/customers/LeadCustomerModal';
-import ManageFollowUpModal from '../../components/customers/ManageFollowUpModal';
-import TransferLeadModal from '../../components/customers/TransferLeadModal';
+const LeadCustomerModal = dynamic(() => import('../../components/customers/LeadCustomerModal'), { ssr: false });
+const ManageFollowUpModal = dynamic(() => import('../../components/customers/ManageFollowUpModal'), { ssr: false });
+const TransferLeadModal = dynamic(() => import('../../components/customers/TransferLeadModal'), { ssr: false });
 import { useAuth } from '../../context/AuthContext';
 import { userService } from '../../services/user.service';
 import { getStoredLeads, getStoredFollowups, saveLead, updateLead, deleteLead, transferLead, bulkTransferLeads, filterByRole, getSubordinateUsers, isAdminUser, syncCrmStoreWithBackendApi, formatDateDMY } from '../../utils/crmStore';

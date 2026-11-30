@@ -16,9 +16,23 @@ export default function EntranceMusicPlayer({ user }) {
       return;
     }
 
+    let attached = false;
+    const events = ['click', 'pointerdown', 'touchstart', 'keydown'];
+
+    const detachListeners = () => {
+      if (!attached) return;
+      attached = false;
+      events.forEach(evt => {
+        window.removeEventListener(evt, handleUserInteraction, { capture: true });
+      });
+    };
+
     const checkAndSyncAudio = () => {
       const startTimeStr = sessionStorage.getItem('crm_login_audio_start_time');
-      if (!startTimeStr) return;
+      if (!startTimeStr) {
+        detachListeners();
+        return;
+      }
 
       const startTime = parseInt(startTimeStr, 10);
       const elapsed = Date.now() - startTime;
@@ -27,31 +41,35 @@ export default function EntranceMusicPlayer({ user }) {
       if (remaining > 0) {
         playLoginAudio(remaining);
         checkAndResumeLoginAudio();
+        if (isAudioPlaying()) {
+          detachListeners();
+        }
       } else {
         stopLoginAudio();
         sessionStorage.removeItem('crm_login_audio_start_time');
+        detachListeners();
       }
     };
 
     // 1. Initial check on component mount (works on navigation & page refresh)
     checkAndSyncAudio();
 
-    // 2. Multi-event listener to instantly bypass browser autoplay policies on refresh
-    const handleUserInteraction = () => {
+    // 2. Attach interaction listener ONLY when pending login audio exists
+    function handleUserInteraction() {
       if (user) {
         checkAndSyncAudio();
       }
-    };
+    }
 
-    const events = ['click', 'pointerdown', 'touchstart', 'keydown', 'mousemove', 'scroll'];
-    events.forEach(evt => {
-      window.addEventListener(evt, handleUserInteraction, { capture: true, passive: true });
-    });
+    if (sessionStorage.getItem('crm_login_audio_start_time') && !isAudioPlaying()) {
+      attached = true;
+      events.forEach(evt => {
+        window.addEventListener(evt, handleUserInteraction, { capture: true, passive: true });
+      });
+    }
 
     return () => {
-      events.forEach(evt => {
-        window.removeEventListener(evt, handleUserInteraction, { capture: true });
-      });
+      detachListeners();
     };
   }, [user]);
 

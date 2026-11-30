@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useDeferredValue } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Sidebar from '../../components/layout/Sidebar';
@@ -79,8 +79,10 @@ export default function AllCustomersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [statusFilter, setStatusFilter] = useState('all');
   const [executiveFilter, setExecutiveFilter] = useState('all');
+  const [displayLimit, setDisplayLimit] = useState(50);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
 
   const isSuperAdmin = user?.role?.name === 'Super Admin' || user?.role === 'Super Admin' || user?.email === 'admin@sanmoracrm.com';
@@ -407,8 +409,14 @@ export default function AllCustomersPage() {
     return Array.from(names).sort();
   }, [customers]);
 
+  // Reset chunk limit on search/filter change
+  useEffect(() => {
+    setDisplayLimit(50);
+  }, [deferredSearchQuery, statusFilter, executiveFilter]);
+
   // LIVE SEARCH & MULTI-FIELD FILTERING
   const filteredCustomers = useMemo(() => {
+    const query = deferredSearchQuery.toLowerCase().trim();
     return customers.filter(c => {
       if (statusFilter !== 'all') {
         const cStatus = String(c.status || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -422,8 +430,7 @@ export default function AllCustomersPage() {
         if (!matchesAssignee && !matchesCreator) return false;
       }
 
-      if (searchQuery.trim() !== '') {
-        const query = searchQuery.toLowerCase().trim();
+      if (query !== '') {
         const searchableText = [
           c.name,
           c.customerName,
@@ -449,7 +456,7 @@ export default function AllCustomersPage() {
 
       return true;
     });
-  }, [customers, searchQuery, statusFilter, executiveFilter]);
+  }, [customers, deferredSearchQuery, statusFilter, executiveFilter]);
 
   // SUMMARY KPI METRICS
   const kpis = useMemo(() => {
@@ -792,7 +799,7 @@ export default function AllCustomersPage() {
                         </td>
                       </tr>
                     ) : (
-                      filteredCustomers.map((cust, idx) => {
+                      filteredCustomers.slice(0, displayLimit).map((cust, idx) => {
                         const name = cust.name || cust.customerName || 'Unnamed Customer';
                         const company = cust.company || cust.companyName || '-';
                         const rawPhone = cust.phone || cust.mobile || '-';
@@ -896,6 +903,18 @@ export default function AllCustomersPage() {
                   </tbody>
                 </table>
               </div>
+              {filteredCustomers.length > displayLimit && (
+                <div style={{ display: 'flex', justifyContent: 'center', padding: '14px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setDisplayLimit(prev => prev + 50)}
+                    className="ac-action-btn"
+                    style={{ padding: '9px 20px', fontSize: '0.82rem' }}
+                  >
+                    Load More ({filteredCustomers.length - displayLimit} remaining)
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 

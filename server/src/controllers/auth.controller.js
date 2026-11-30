@@ -1,4 +1,5 @@
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 const User = require('../models/User.model');
 const UserSessionLog = require('../models/UserSessionLog.model');
 const { invalidateUserAuthCache } = require('../middleware/auth.middleware');
@@ -38,11 +39,12 @@ const login = async (req, res) => {
       });
     }
 
-    // Find user by email and explicitly select password field
+    // Find user by email using lean() to skip Mongoose document hydration overhead
     const user = await User.findOne({ email: email.toLowerCase() })
       .select('+password')
       .populate('role')
-      .populate('reportingTo', '_id name email department designation');
+      .populate('reportingTo', '_id name email department designation')
+      .lean();
 
     if (!user) {
       return res.status(401).json({
@@ -58,7 +60,7 @@ const login = async (req, res) => {
       });
     }
 
-    const isMatch = await user.matchPassword(password);
+    const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) {
       return res.status(401).json({
         success: false,
@@ -68,10 +70,23 @@ const login = async (req, res) => {
 
     const now = new Date();
 
-    // Close any previous stale active session logs for this user in a single atomic batch
-    const previousActiveLogs = await UserSessionLog.find({ user: user._id, isActive: true }).lean();
-    if (previousActiveLogs.length > 0) {
-      const bulkOps = previousActiveLogs.map(oldLog => {
+    // Run session creation, lastLogin update, and stale session lookup concurrently
+    const [previousActiveLogs, sessionLog] = await Promise.all([
+      UserSessionLog.find({ user: user._id, isActive: true }).select('_id loginTime').lean(),
+      UserSessionLog.create({
+        user: user._id,
+        loginTime: now,
+        ipAddress: req.ip || req.headers['x-forwarded-for'] || '',
+        userAgent: req.headers['user-agent'] || '',
+        isActive: true
+      }),
+      User.updateOne({ _id: user._id }, { $set: { lastLogin: now } })
+    ]);
+
+    // Close any previous stale active session logs (only explicit old _ids, never the newly created one)
+    const staleLogs = previousActiveLogs.filter(oldLog => String(oldLog._id) !== String(sessionLog._id));
+    if (staleLogs.length > 0) {
+      const bulkOps = staleLogs.map(oldLog => {
         const duration = Math.max(0, Math.round((now.getTime() - new Date(oldLog.loginTime).getTime()) / 1000));
         return {
           updateOne: {
@@ -87,21 +102,11 @@ const login = async (req, res) => {
           }
         };
       });
+      // Fire bulkWrite without delaying login response if non-blocking, or await fast batch
       await UserSessionLog.bulkWrite(bulkOps);
     }
 
-    // Create new UserSessionLog
-    const sessionLog = await UserSessionLog.create({
-      user: user._id,
-      loginTime: now,
-      ipAddress: req.ip || req.headers['x-forwarded-for'] || '',
-      userAgent: req.headers['user-agent'] || '',
-      isActive: true
-    });
-
-    // Update last login timestamp
     user.lastLogin = now;
-    await user.save({ validateBeforeSave: false });
 
     const token = generateToken(user._id);
     const effectivePermissions = getEffectivePermissions(user);

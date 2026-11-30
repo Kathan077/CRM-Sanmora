@@ -3,6 +3,8 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { authService } from '../services/auth.service';
+import { clearUserServiceCache } from '../services/user.service';
+import { clearAnnouncementCache } from '../services/announcement.service';
 import { stopLoginAudio } from '../utils/loginAudio';
 import { isAdminUser, clearCrmStoreCache } from '../utils/crmStore';
 
@@ -70,6 +72,22 @@ export function AuthProvider({ children }) {
         return;
       }
 
+      // Instant non-blocking hydration from tab-isolated cached session user while revalidating /auth/me in background
+      let hydratedFromCache = false;
+      try {
+        const cachedUserStr = sessionStorage.getItem('crm_user');
+        if (cachedUserStr) {
+          const cachedUser = JSON.parse(cachedUserStr);
+          if (cachedUser && (cachedUser.id || cachedUser._id)) {
+            if (isMounted) {
+              setUser(cachedUser);
+              setLoading(false);
+              hydratedFromCache = true;
+            }
+          }
+        }
+      } catch (e) {}
+
       try {
         const res = await authService.getMe();
         if (isMounted) {
@@ -82,6 +100,7 @@ export function AuthProvider({ children }) {
             }
           } else {
             authService.logout();
+            setUser(null);
             if (pathname !== '/login') router.push('/login');
           }
         }
@@ -89,13 +108,14 @@ export function AuthProvider({ children }) {
         const isNetworkError = err.name === 'TypeError' || err.message?.includes('fetch') || err.message?.includes('Failed to fetch');
         if (isNetworkError) {
           console.warn('[Auth Init Warning]: Backend server is unreachable (port 5000). Retrying/offline.', err.message);
-          if (isMounted && pathname !== '/login') {
+          if (isMounted && !hydratedFromCache && pathname !== '/login') {
             router.push('/login');
           }
         } else {
           console.error('[Auth Init Error]:', err.message);
           if (isMounted) {
             authService.logout();
+            setUser(null);
             if (pathname !== '/login') router.push('/login');
           }
         }
@@ -115,6 +135,8 @@ export function AuthProvider({ children }) {
     const res = await authService.login(email, password);
     if (res.success && res.data) {
       clearCrmStoreCache();
+      clearUserServiceCache();
+      clearAnnouncementCache();
       setUser(res.data.user);
       router.push('/dashboard');
     }
@@ -124,6 +146,8 @@ export function AuthProvider({ children }) {
   const logout = useCallback(async (logoutType = 'manual') => {
     stopLoginAudio();
     clearCrmStoreCache();
+    clearUserServiceCache();
+    clearAnnouncementCache();
     if (typeof window !== 'undefined') {
       sessionStorage.removeItem('crm_play_login_song');
       sessionStorage.removeItem('crm_login_audio_pending');

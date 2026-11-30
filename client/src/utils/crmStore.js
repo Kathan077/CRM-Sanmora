@@ -34,6 +34,8 @@ let _cachedLeads = null;
 let _cachedFollowups = null;
 let _cachedTasks = null;
 let _cachedLedgerAccounts = null;
+let _lastSyncTimestamp = 0;
+const SYNC_COOLDOWN_MS = 6000;
 
 let _storeDispatchTimer = null;
 export const notifyStoreUpdated = (immediate = false) => {
@@ -58,6 +60,7 @@ export const clearCrmStoreCache = () => {
   _cachedFollowups = null;
   _cachedTasks = null;
   _cachedLedgerAccounts = null;
+  _lastSyncTimestamp = 0;
 };
 
 if (typeof window !== 'undefined') {
@@ -73,6 +76,9 @@ export const safeLocalStorageSet = (key, value) => {
   if (typeof window === 'undefined') return;
   try {
     const stringVal = typeof value === 'string' ? value : JSON.stringify(value);
+    if (localStorage.getItem(key) === stringVal) {
+      return;
+    }
     localStorage.setItem(key, stringVal);
   } catch (e) {
     if (e.name === 'QuotaExceededError' || e.code === 22 || e.code === 1014) {
@@ -311,7 +317,7 @@ export const getNextInquiryNo = () => {
 
 let _inFlightSyncPromise = null;
 
-export const syncCrmStoreWithBackendApi = async (params = null) => {
+export const syncCrmStoreWithBackendApi = async (params = null, force = false) => {
   if (typeof window === 'undefined') return;
   const token = sessionStorage.getItem('crm_token') || sessionStorage.getItem('token') || localStorage.getItem('crm_token') || localStorage.getItem('token');
   if (!token) return;
@@ -319,6 +325,11 @@ export const syncCrmStoreWithBackendApi = async (params = null) => {
   // Deduplicate concurrent calls: return existing promise if sync is already running
   if (_inFlightSyncPromise) {
     return _inFlightSyncPromise;
+  }
+
+  // Skip redundant full-DB syncs when switching routes rapidly within cooldown (unless forced by a mutation)
+  if (!force && !params && _lastSyncTimestamp > 0 && (Date.now() - _lastSyncTimestamp) < SYNC_COOLDOWN_MS) {
+    return;
   }
 
   _inFlightSyncPromise = (async () => {
@@ -485,6 +496,9 @@ export const syncCrmStoreWithBackendApi = async (params = null) => {
         safeLocalStorageSet(LEDGER_KEY, mergedLedger);
       }
 
+      if ((cRes && cRes.success) || (fRes && fRes.success) || (tRes && tRes.success) || (lRes && lRes.success)) {
+        _lastSyncTimestamp = Date.now();
+      }
       notifyStoreUpdated();
     } catch (err) {
       console.warn('[CRM Store Sync Warning]:', err.message);
@@ -521,7 +535,7 @@ export const saveLead = (leadData, currentUser = null) => {
   // Persist asynchronously to MongoDB database
   customerService.createCustomer(newLead).then(res => {
     if (res && res.success && res.data) {
-      syncCrmStoreWithBackendApi();
+      syncCrmStoreWithBackendApi(null, true);
     }
   }).catch(e => console.warn('[MongoDB Customer Create Error]:', e.message));
 
@@ -560,7 +574,7 @@ export const updateLead = (leadId, updatedData) => {
   const mongoId = targetLead?._id || targetLead?.id || leadId;
   if (mongoId && !String(mongoId).startsWith('lead-')) {
     customerService.updateCustomer(mongoId, updatedData).then(res => {
-      if (res && res.success) syncCrmStoreWithBackendApi();
+      if (res && res.success) syncCrmStoreWithBackendApi(null, true);
     }).catch(e => console.warn('[MongoDB Customer Update Error]:', e.message));
   }
 
@@ -690,7 +704,7 @@ export const transferLead = (leadId, targetEmployee, currentUser = null, transfe
       targetEmployeeName: targetName,
       transferNote: transferNote
     }).then(res => {
-      if (res && res.success) syncCrmStoreWithBackendApi();
+      if (res && res.success) syncCrmStoreWithBackendApi(null, true);
     }).catch(e => console.warn('[MongoDB Customer Transfer Sync Error]:', e.message));
   }
 
@@ -815,7 +829,7 @@ export const bulkTransferLeads = (leadIds = [], targetEmployee, currentUser = nu
     targetEmployeeName: targetName,
     transferNote: transferNote
   }).then(res => {
-    if (res && res.success) syncCrmStoreWithBackendApi();
+    if (res && res.success) syncCrmStoreWithBackendApi(null, true);
   }).catch(e => console.warn('[MongoDB Bulk Customer Transfer Sync Error]:', e.message));
 
   return matchedLeads;
@@ -937,7 +951,7 @@ export const deleteLead = (leadId) => {
   const mongoId = targetLead?._id || targetLead?.id || leadId;
   if (mongoId && !String(mongoId).startsWith('lead-')) {
     customerService.deleteCustomer(mongoId).then(res => {
-      if (res && res.success) syncCrmStoreWithBackendApi();
+      if (res && res.success) syncCrmStoreWithBackendApi(null, true);
     }).catch(e => console.warn('[MongoDB Customer Delete Error]:', e.message));
   }
 
@@ -1100,11 +1114,11 @@ export const createOrUpdateFollowupThreadFromLead = (lead, currentUser = null, i
   const mongoFupId = targetThread?._id || (existingThreadIndex >= 0 && currentFollowups[existingThreadIndex]?._id);
   if (mongoFupId && !String(mongoFupId).startsWith('fup-')) {
     followupService.updateFollowup(mongoFupId, targetThread).then(res => {
-      if (res && res.success) syncCrmStoreWithBackendApi();
+      if (res && res.success) syncCrmStoreWithBackendApi(null, true);
     }).catch(e => console.warn('[MongoDB Followup Update Error]:', e.message));
   } else if (!isFromSaveLead) {
     followupService.createFollowup(targetThread).then(res => {
-      if (res && res.success) syncCrmStoreWithBackendApi();
+      if (res && res.success) syncCrmStoreWithBackendApi(null, true);
     }).catch(e => console.warn('[MongoDB Followup Create Error]:', e.message));
   }
 
@@ -1242,11 +1256,11 @@ export const addCustomerFollowup = (fupData, currentUser = null) => {
   const mongoFupId = targetThread._id || (existing ? existing._id : null);
   if (mongoFupId && !String(mongoFupId).startsWith('fup-')) {
     followupService.updateFollowup(mongoFupId, targetThread).then(res => {
-      if (res && res.success) syncCrmStoreWithBackendApi();
+      if (res && res.success) syncCrmStoreWithBackendApi(null, true);
     }).catch(e => console.warn('[MongoDB Followup Update Error]:', e.message));
   } else {
     followupService.createFollowup(targetThread).then(res => {
-      if (res && res.success) syncCrmStoreWithBackendApi();
+      if (res && res.success) syncCrmStoreWithBackendApi(null, true);
     }).catch(e => console.warn('[MongoDB Followup Create Error]:', e.message));
   }
 
@@ -1331,7 +1345,7 @@ export const syncLeadFromFollowupThread = (thread, currentUser = null) => {
     const mongoId = targetCustomer._id || targetCustomer.id;
     if (mongoId && !String(mongoId).startsWith('lead-')) {
       customerService.updateCustomer(mongoId, updatedLeadData).then(res => {
-        if (res && res.success) syncCrmStoreWithBackendApi();
+        if (res && res.success) syncCrmStoreWithBackendApi(null, true);
       }).catch(e => console.warn('[MongoDB Customer Update Sync Error]:', e.message));
     }
   } else {
@@ -1343,7 +1357,7 @@ export const syncLeadFromFollowupThread = (thread, currentUser = null) => {
     updatedLeads = [newCust, ...currentLeads];
 
     customerService.createCustomer(newCust).then(res => {
-      if (res && res.success) syncCrmStoreWithBackendApi();
+      if (res && res.success) syncCrmStoreWithBackendApi(null, true);
     }).catch(e => console.warn('[MongoDB Customer Create Sync Error]:', e.message));
   }
 
@@ -1391,7 +1405,7 @@ export const deleteFollowup = (fupId) => {
   const mongoId = targetThread?._id || targetThread?.id || fupId;
   if (mongoId && !String(mongoId).startsWith('fup-')) {
     followupService.deleteFollowup(mongoId).then(res => {
-      if (res && res.success) syncCrmStoreWithBackendApi();
+      if (res && res.success) syncCrmStoreWithBackendApi(null, true);
     }).catch(e => console.warn('[MongoDB Followup Delete Error]:', e.message));
   }
 
@@ -1426,6 +1440,7 @@ export const deleteAllFollowups = () => {
   }
   _cachedFollowups = [];
   _cachedLeads = [];
+  _lastSyncTimestamp = 0;
   return [];
 };
 
@@ -1917,7 +1932,7 @@ export const saveTask = (taskData, currentUser = null) => {
         notifyStoreUpdated();
       }
     } else {
-      syncCrmStoreWithBackendApi();
+      syncCrmStoreWithBackendApi(null, true);
     }
   }).catch(e => console.warn('[MongoDB Task Create Error]:', e.message));
 
@@ -1944,7 +1959,7 @@ export const updateTask = (taskId, updatedData) => {
   const mongoId = targetTask?._id || targetTask?.id || taskId;
   if (mongoId && !String(mongoId).startsWith('task-')) {
     taskService.updateTask(mongoId, updatedData).then(res => {
-      if (res && res.success) syncCrmStoreWithBackendApi();
+      if (res && res.success) syncCrmStoreWithBackendApi(null, true);
     }).catch(e => console.warn('[MongoDB Task Update Error]:', e.message));
   }
 
@@ -1964,7 +1979,7 @@ export const deleteTask = (taskId) => {
   const mongoId = targetTask?._id || targetTask?.id || taskId;
   if (mongoId && !String(mongoId).startsWith('task-')) {
     taskService.deleteTask(mongoId).then(res => {
-      if (res && res.success) syncCrmStoreWithBackendApi();
+      if (res && res.success) syncCrmStoreWithBackendApi(null, true);
     }).catch(e => console.warn('[MongoDB Task Delete Error]:', e.message));
   }
 
@@ -2012,6 +2027,7 @@ export const saveLedgerAccount = (clientId, accountData) => {
   store[clientId] = updatedAccount;
   safeLocalStorageSet(LEDGER_KEY, store);
   _cachedLedgerAccounts = store;
+  _lastSyncTimestamp = 0;
 
   // Persist asynchronously to MongoDB backend
   if (clientId && !String(clientId).startsWith('lead-')) {
@@ -2034,6 +2050,7 @@ export const deleteLedgerTransaction = (clientId, txId) => {
   store[clientId] = existing;
   safeLocalStorageSet(LEDGER_KEY, store);
   _cachedLedgerAccounts = store;
+  _lastSyncTimestamp = 0;
 
   // Persist asynchronously to MongoDB backend
   if (clientId && !String(clientId).startsWith('lead-')) {

@@ -3,7 +3,6 @@
 @import '@fontsource/metropolis/500.css';
 @import '@fontsource/metropolis/600.css';
 @import '@fontsource/metropolis/700.css';
-@import url('https://cdn.jsdelivr.net/npm/@fontsource/metropolis@5.0.1/index.css');
 @import './customers/customers.css';
 @import './followups/followups.css';
 @import './users/users.css';
@@ -134,12 +133,12 @@ body {
     radial-gradient(at 100% 100%, rgba(37, 99, 235, 0.12) 0px, transparent 55%),
     radial-gradient(at 50% 50%, rgba(244, 63, 94, 0.06) 0px, transparent 75%);
   background-size: 32px 32px, 100% 100%, 100% 100%, 100% 100%;
-  background-attachment: fixed, fixed, fixed, fixed;
+  background-attachment: scroll;
   font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   position: relative;
-  transition: background-color 0.35s ease, color 0.35s ease;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 [data-theme='dark'] html,
@@ -156,7 +155,7 @@ body {
     radial-gradient(at 0% 0%, rgba(139, 92, 246, 0.25) 0px, transparent 55%),
     radial-gradient(at 100% 100%, rgba(59, 130, 246, 0.2) 0px, transparent 55%),
     radial-gradient(at 50% 50%, rgba(244, 63, 94, 0.12) 0px, transparent 75%) !important;
-  background-attachment: fixed !important;
+  background-attachment: scroll !important;
 }
 
 
@@ -290,21 +289,20 @@ select option {
   background: linear-gradient(180deg, rgba(124, 58, 237, 0.65) 0%, rgba(37, 99, 235, 0.65) 100%);
 }
 
-/* --- GOD-LEVEL AMBIENT FLOATING GRADIENT MESH --- */
+/* --- LIGHTWEIGHT STATIC AMBIENT GRADIENT MESH (ZERO CONTINUOUS GPU BLUR LAG) --- */
 .god-ambient-container {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 0;
   overflow: hidden;
+  contain: strict;
 }
 
 .god-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(100px);
-  opacity: 0.75;
-  animation: godFloatingMesh 24s infinite ease-in-out alternate;
+  opacity: 0.55;
 }
 
 .god-orb-1 {
@@ -401,27 +399,30 @@ select option {
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-scale-pop {
-  animation: scalePop 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: scalePop 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-.custom-table tbody tr {
-  animation: rowSlideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) ease-out forwards;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 
 /* --- GOD-LEVEL GLASS CARDS & SURFACES --- */
 .glass-card {
   background: var(--card-bg);
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
   border: 1px solid var(--card-border);
   box-shadow: var(--card-shadow);
   border-radius: 22px;
-  transition: var(--transition-smooth);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
   position: relative;
   overflow: hidden;
 }
@@ -444,17 +445,14 @@ select option {
 }
 
 .glass-panel {
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  background: rgba(255, 255, 255, 0.94);
   border: 1px solid rgba(124, 58, 237, 0.14);
   border-radius: 18px;
   box-shadow: 0 10px 30px -10px rgba(124, 58, 237, 0.08);
 }
 
 .glass-hero {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.94) 0%, rgba(248, 250, 252, 0.88) 100%);
-  backdrop-filter: blur(32px);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 252, 0.94) 100%);
   border: 1px solid rgba(124, 58, 237, 0.18);
   border-radius: 24px;
   box-shadow: 0 24px 60px -16px rgba(124, 58, 237, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
@@ -472,14 +470,13 @@ select option {
 .kpi-card {
   padding: 14px 18px;
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.9);
-  backdrop-filter: blur(20px);
+  background: rgba(255, 255, 255, 0.94);
   border: 1px solid rgba(124, 58, 237, 0.14);
   display: flex;
   align-items: center;
   gap: 14px;
   box-shadow: 0 10px 25px -8px rgba(124, 58, 237, 0.08);
-  transition: var(--transition-smooth);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
   position: relative;
   overflow: hidden;
 }
@@ -754,8 +751,7 @@ select option {
   overflow-x: auto;
   border-radius: 18px;
   border: 1px solid var(--border-light);
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(24px);
+  background: rgba(255, 255, 255, 0.96);
   box-shadow: var(--card-shadow);
   position: relative;
 }
@@ -770,7 +766,7 @@ select option {
 
 .custom-table th {
   padding: 11px 16px;
-  background: linear-gradient(180deg, rgba(124, 58, 237, 0.05) 0%, rgba(124, 58, 237, 0.02) 100%);
+  background: #F5F3FF;
   color: var(--text-secondary);
   font-weight: 600;
   font-family: var(--font-heading);
@@ -780,7 +776,6 @@ select option {
   border-bottom: 1px solid var(--border-light);
   position: sticky;
   top: 0;
-  backdrop-filter: blur(12px);
   z-index: 10;
   vertical-align: middle;
   white-space: nowrap;
@@ -790,12 +785,12 @@ select option {
   padding: 11px 16px;
   color: var(--text-primary);
   border-bottom: 1px solid rgba(124, 58, 237, 0.06);
-  transition: var(--transition-smooth);
+  transition: background-color 0.15s ease;
   vertical-align: middle;
 }
 
 .custom-table tbody tr {
-  transition: var(--transition-smooth);
+  transition: background-color 0.15s ease;
 }
 
 .custom-table tbody tr:hover td {

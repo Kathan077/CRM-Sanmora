@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import dynamic from 'next/dynamic';
 import './dashboard.css';
 import Sidebar from '../../components/layout/Sidebar';
 import Header from '../../components/layout/Header';
-import ManageFollowUpModal from '../../components/customers/ManageFollowUpModal';
-import LeadCustomerModal from '../../components/customers/LeadCustomerModal';
-import AnalyticsCharts from '../../components/dashboard/AnalyticsCharts';
-import CrmCalendarWidget from '../../components/dashboard/CrmCalendarWidget';
+const ManageFollowUpModal = dynamic(() => import('../../components/customers/ManageFollowUpModal'), { ssr: false });
+const LeadCustomerModal = dynamic(() => import('../../components/customers/LeadCustomerModal'), { ssr: false });
+const AnalyticsCharts = dynamic(() => import('../../components/dashboard/AnalyticsCharts'), { ssr: false });
+const CrmCalendarWidget = dynamic(() => import('../../components/dashboard/CrmCalendarWidget'), { ssr: false });
 import { useAuth } from '../../context/AuthContext';
 import { roleService } from '../../services/role.service';
 import { userService } from '../../services/user.service';
@@ -52,6 +53,7 @@ export default function DashboardPage() {
 
   // Dashboard Control Desk Filters
   const [fupTab, setFupTab] = useState('today'); // 'today' | 'missed' | 'all' | 'upcoming' | 'closed'
+  const [deskLimit, setDeskLimit] = useState(20);
   const [quickTaskTitle, setQuickTaskTitle] = useState('');
   const [editingTaskId, setEditingTaskId] = useState(null);
   const [editingTaskTitle, setEditingTaskTitle] = useState('');
@@ -88,34 +90,58 @@ export default function DashboardPage() {
   );
 
   useEffect(() => {
-    const timer = setTimeout(() => setDeferredReady(true), 20);
-    return () => clearTimeout(timer);
+    setDeskLimit(20);
+  }, [fupTab]);
+
+  useEffect(() => {
+    let idleId = null;
+    let timer = null;
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(() => setDeferredReady(true), { timeout: 250 });
+    } else {
+      timer = setTimeout(() => setDeferredReady(true), 80);
+    }
+    return () => {
+      if (idleId !== null && typeof window !== 'undefined' && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timer) clearTimeout(timer);
+    };
   }, []);
 
   const userId = user?.id || user?._id;
+  const employeesRef = useRef(employees);
+  useEffect(() => {
+    employeesRef.current = employees;
+  }, [employees]);
 
-  const loadDashboardAllData = useCallback((empList = employees) => {
+  const loadDashboardAllData = useCallback((empList = null) => {
     if (!user) return;
+    const effectiveEmployees = empList || employeesRef.current || [];
     const rawFups = getStoredFollowups();
     const rawTasks = getStoredTasks();
     const rawLeads = getStoredLeads();
 
-    const scopedFups = filterByRole(rawFups, user, empList);
-    const scopedTasks = filterByRole(rawTasks, user, empList);
-    const scopedLeads = filterByRole(rawLeads, user, empList);
+    const scopedFups = filterByRole(rawFups, user, effectiveEmployees);
+    const scopedTasks = filterByRole(rawTasks, user, effectiveEmployees);
+    const scopedLeads = filterByRole(rawLeads, user, effectiveEmployees);
 
     setFollowups(scopedFups);
     setTasks(scopedTasks);
     setLeads(scopedLeads);
-  }, [user, employees]);
+  }, [user]);
 
   useEffect(() => {
     let isMounted = true;
 
-    async function loadData() {
+    async function loadData(isInitial = false) {
       if (!user) return;
       try {
-        setLoading(true);
+        if (isInitial) setLoading(true);
+
+        // Immediately hydrate from local store cache first so UI renders with 0 network wait
+        loadDashboardAllData(employeesRef.current);
+
         const [usersRes, rolesRes] = await Promise.all([
           userService.getAllUsers().catch(() => ({ data: [] })),
           can('roles:view') ? roleService.getAllRoles() : Promise.resolve({ data: [] })
@@ -124,21 +150,10 @@ export default function DashboardPage() {
         if (!isMounted) return;
 
         const empData = usersRes.data || [];
-        const rawFups = getStoredFollowups();
-        const rawTasks = getStoredTasks();
-        const rawLeads = getStoredLeads();
-
-        const scopedFups = filterByRole(rawFups, user, empData);
-        const scopedTasks = filterByRole(rawTasks, user, empData);
-        const scopedLeads = filterByRole(rawLeads, user, empData);
-
+        employeesRef.current = empData;
         setEmployees(empData);
         setRoles(rolesRes.data || []);
-        setFollowups(scopedFups);
-        setTasks(scopedTasks);
-        setLeads(scopedLeads);
-
-
+        loadDashboardAllData(empData);
       } catch (e) {
         console.error('Error loading dashboard stats:', e);
       } finally {
@@ -147,14 +162,14 @@ export default function DashboardPage() {
     }
 
     if (!authLoading && userId) {
-      loadData();
+      loadData(true);
       syncCrmStoreWithBackendApi().then(() => {
-        if (isMounted) loadData();
+        if (isMounted) loadDashboardAllData(employeesRef.current);
       });
     }
 
     const handleStoreUpdate = () => {
-      if (isMounted) loadDashboardAllData();
+      if (isMounted) loadDashboardAllData(employeesRef.current);
     };
 
     if (typeof window !== 'undefined') {
@@ -606,7 +621,8 @@ export default function DashboardPage() {
               {/* VIP Follow-Up Cards List */}
               <div className="fup-list-vip">
                 {deskFollowups.length > 0 ? (
-                  deskFollowups.map((fup) => {
+                  <>
+                  {deskFollowups.slice(0, deskLimit).map((fup) => {
                     const eff = resolveEffectiveAssignee(fup, todayStr);
                     const isOverdue = fup.nextFollowupDate < todayStr && fup.status === 'Active';
                     const initials = (fup.customerName || 'C').charAt(0).toUpperCase();
@@ -694,7 +710,18 @@ export default function DashboardPage() {
                         </div>
                       </div>
                     );
-                  })
+                  })}
+                  {deskFollowups.length > deskLimit && (
+                    <button
+                      type="button"
+                      onClick={() => setDeskLimit(prev => prev + 25)}
+                      className="btn-white-glass"
+                      style={{ alignSelf: 'center', marginTop: '8px', padding: '8px 18px', borderRadius: '999px', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      Show More ({deskFollowups.length - deskLimit} remaining)
+                    </button>
+                  )}
+                  </>
                 ) : (
                   <div className="empty-vip-desk">
                     <CheckCircle2 size={40} className="text-green" />
