@@ -1,17 +1,23 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useCallback } from 'react';
 
 const ThemeContext = createContext();
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 export function ThemeProvider({ children }) {
   // Default to 'light' theme for clean executive user experience
   const [theme, setTheme] = useState('light');
   const [mounted, setMounted] = useState(false);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     setMounted(true);
-    const savedTheme = localStorage.getItem('crm_theme') || 'light';
+    let savedTheme = 'light';
+    try {
+      savedTheme = localStorage.getItem('crm_theme') || 'light';
+    } catch {
+      savedTheme = 'light';
+    }
     setTheme(savedTheme);
     document.documentElement.setAttribute('data-theme', savedTheme);
     if (savedTheme === 'dark') {

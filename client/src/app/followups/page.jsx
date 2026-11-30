@@ -2,10 +2,12 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
 import dynamic from 'next/dynamic';
+import './daily-report.css';
 import Sidebar from '../../components/layout/Sidebar';
 import Header from '../../components/layout/Header';
 const LeadCustomerModal = dynamic(() => import('../../components/customers/LeadCustomerModal'), { ssr: false });
 const ManageFollowUpModal = dynamic(() => import('../../components/customers/ManageFollowUpModal'), { ssr: false });
+import DailyFollowupReportCard from '../../components/followups/DailyFollowupReportCard';
 import ProFilterDropdown from '../../components/common/ProFilterDropdown';
 import DateInputDMY from '../../components/common/DateInputDMY';
 import ExpandableNote from '../../components/common/ExpandableNote';
@@ -552,10 +554,10 @@ export default function FollowupsPage() {
   useBodyScrollLock(Boolean(showAddLeadModal || showManageModal || showLogActivityModal));
   const [manageTarget, setManageTarget] = useState(null);
 
-  const handleOpenManageModal = (fupItem) => {
+  const handleOpenManageModal = useCallback((fupItem) => {
     setManageTarget(fupItem);
     setShowManageModal(true);
-  };
+  }, []);
 
   const handleDeleteFollowup = (fupId) => {
     if (window.confirm('Are you sure you want to delete this follow-up record?')) {
@@ -1795,6 +1797,16 @@ export default function FollowupsPage() {
             )}
           </div>
         )}
+
+        {/* ── ADDITIVE BOTTOM BOX: ISOLATED CHUNK-PROCESSED DAILY REPORT CARD ── */}
+        <DailyFollowupReportCard
+          followups={followups}
+          employees={employees}
+          user={user}
+          isAdmin={isAdmin}
+          todayStr={todayStr}
+          onOpenManageModal={handleOpenManageModal}
+        />
       </main>
 
       {/* --- ADD CUSTOMER LEAD MODAL --- */}
