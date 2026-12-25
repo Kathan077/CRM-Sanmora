@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const compression = require('compression');
 const dotenv = require('dotenv');
+const mongoose = require('mongoose');
 const { connectDB } = require('./config/db');
 const seedInitialData = require('./utils/seed');
 const { notFound, errorHandler } = require('./middleware/error.middleware');
@@ -23,9 +24,11 @@ const healthHandler = (req, res) => {
     status: 'online',
     system: 'CRM Sanmora Backend Engine',
     version: '1.0.0',
+    dbConnected: mongoose.connection.readyState === 1,
     timestamp: new Date()
   });
 };
+app.get('/', healthHandler);
 app.get('/api/health', healthHandler);
 app.get('/health', healthHandler);
 
@@ -66,24 +69,45 @@ app.use('/ai', aiRoutes);
 app.use(notFound);
 app.use(errorHandler);
 
-const PORT = process.env.PORT || 5000;
+const PORT = Number(process.env.PORT) || 5000;
 
 let serverInstance = null;
 
 const startServer = async (port = PORT) => {
-  await connectDB();
-  await seedInitialData();
-
-  return new Promise((resolve) => {
-    serverInstance = app.listen(port, () => {
-      const activePort = serverInstance.address()?.port || port;
+  // Bind HTTP port immediately so cloud hosts (e.g. Render) detect the open port without timeout
+  serverInstance = await new Promise((resolve, reject) => {
+    const srv = app.listen(port, '0.0.0.0', () => {
+      const activePort = srv.address()?.port || port;
       console.log(`=======================================================`);
-      console.log(`🚀 CRM Sanmora Backend running on http://localhost:${activePort}`);
+      console.log(`🚀 CRM Sanmora Backend running on http://0.0.0.0:${activePort}`);
       console.log(`🔑 Super Admin Email: admin@sanmoracrm.com | Pass: Admin@123456`);
       console.log(`=======================================================`);
-      resolve(serverInstance);
+      resolve(srv);
     });
+    srv.on('error', reject);
   });
+
+  let seeded = false;
+  const runSeedOnce = async () => {
+    if (seeded) return;
+    seeded = true;
+    await seedInitialData();
+  };
+
+  mongoose.connection.once('connected', () => {
+    runSeedOnce().catch(() => {});
+  });
+
+  try {
+    const conn = await connectDB();
+    if (conn) {
+      await runSeedOnce();
+    }
+  } catch (err) {
+    console.error('[Startup DB/Seed Warning]:', err.message);
+  }
+
+  return serverInstance;
 };
 
 // Auto start if executed directly
