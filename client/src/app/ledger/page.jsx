@@ -9,6 +9,7 @@ import {
   getStoredLeads,
   getStoredLedgerAccounts,
   saveLedgerAccount,
+  syncDealDoneToLedger,
   deleteLedgerTransaction,
   calculateRunningBalanceEntries,
   saveLead,
@@ -49,13 +50,13 @@ export default function LedgerPage() {
   const [isEditMode, setIsEditMode]             = useState(false);
   const [validationError, setValidationError]   = useState('');
   const [modalProjectName, setModalProjectName] = useState('Project Development');
-  const [modalAgreedCost, setModalAgreedCost]   = useState(50000);
+  const [modalAgreedCost, setModalAgreedCost]   = useState('');
   const [modalContractDate, setModalContractDate] = useState(new Date().toISOString().split('T')[0]);
   const [modalInstalments, setModalInstalments] = useState([
     {
       id: 'inst-1',
       title: 'Part 1 (Advance)',
-      amount: 10000,
+      amount: '',
       date: new Date().toISOString().split('T')[0],
       paymentMethod: 'UPI / GPay',
       utrNo: '',
@@ -83,8 +84,16 @@ export default function LedgerPage() {
       return isDealDone;
     });
 
+    const todayIso = new Date().toISOString().split('T')[0];
+    const nowMs = Date.now();
     const clientList = dealDoneLeads.map(l => {
       const splitInfo = getDealRevenueSplit(l, (store[l.id] && store[l.id].agreedProjectCost) || l.leadValue || 0);
+      const acc = store[l.id] || {};
+      const syncAgeMs = acc.lastDealSyncedAt ? (nowMs - new Date(acc.lastDealSyncedAt).getTime()) : Infinity;
+      const isFreshDeal =
+        (syncAgeMs >= 0 && syncAgeMs < 24 * 60 * 60 * 1000) ||
+        (Number(acc.agreedProjectCost) > 0 && acc.contractDate === todayIso);
+
       return {
         id: l.id,
         name: l.customerName || l.contactPerson || 'Unnamed Client',
@@ -95,8 +104,19 @@ export default function LedgerPage() {
         leadStatus: l.leadStatus || l.status || 'Deal Done',
         rawLead: l,
         isSplitDeal: splitInfo.isSplit,
-        splitInfo: splitInfo
+        splitInfo: splitInfo,
+        isFreshDeal,
+        lastDealSyncedAt: acc.lastDealSyncedAt || ''
       };
+    });
+
+    // Bring freshly won/synced Deal Done clients to top while preserving relative order for older records
+    clientList.sort((a, b) => {
+      if (a.isFreshDeal !== b.isFreshDeal) return a.isFreshDeal ? -1 : 1;
+      if (a.isFreshDeal && b.isFreshDeal) {
+        return String(b.lastDealSyncedAt).localeCompare(String(a.lastDealSyncedAt));
+      }
+      return 0;
     });
 
     setClients(clientList);
@@ -278,7 +298,7 @@ export default function LedgerPage() {
     setIsEditMode(false);
     const existing = ledgerStore[targetClient.id] || {};
     setModalProjectName(existing.projectName || 'Project Development');
-    setModalAgreedCost(existing.agreedProjectCost !== undefined ? existing.agreedProjectCost : 50000);
+    setModalAgreedCost(Number(existing.agreedProjectCost) > 0 ? existing.agreedProjectCost : '');
     setModalContractDate(existing.contractDate || new Date().toISOString().split('T')[0]);
     
     if (Array.isArray(existing.instalments) && existing.instalments.length > 0) {
@@ -288,7 +308,7 @@ export default function LedgerPage() {
         {
           id: `inst-${Date.now()}-1`,
           title: 'Part 1 (Advance)',
-          amount: 0,
+          amount: '',
           date: new Date().toISOString().split('T')[0],
           paymentMethod: 'UPI / GPay',
           utrNo: '',
@@ -304,15 +324,12 @@ export default function LedgerPage() {
     setValidationError('');
     setModalInstalments(prev => {
       const nextNum = prev.length + 1;
-      const currentSum = prev.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-      const suggestedAmount = Math.max(0, (Number(modalAgreedCost) || 0) - currentSum);
-
       return [
         ...prev,
         {
           id: `inst-${Date.now()}-${nextNum}`,
           title: `Part ${nextNum}`,
-          amount: suggestedAmount,
+          amount: '',
           date: new Date().toISOString().split('T')[0],
           paymentMethod: 'UPI / GPay',
           utrNo: '',
@@ -321,7 +338,7 @@ export default function LedgerPage() {
         }
       ];
     });
-  }, [modalAgreedCost]);
+  }, []);
 
   const handleRemoveInstalmentPart = useCallback((index) => {
     setValidationError('');
@@ -364,14 +381,20 @@ export default function LedgerPage() {
       return;
     }
 
-    // Validation 4: Instalments field checks
+    // Validation 4: Instalments field checks (keep amount blank until user enters it)
+    const sanitizedInstalments = [];
     for (let i = 0; i < modalInstalments.length; i++) {
       const inst = modalInstalments[i];
       if (!inst.title || !inst.title.trim()) {
         setValidationError(`Instalment Part #${i + 1} must have a valid title.`);
         return;
       }
-      const amt = Number(inst.amount);
+      const isBlankAmt = inst.amount === '' || inst.amount === null || inst.amount === undefined;
+      if (isBlankAmt && modalInstalments.length > 1) {
+        setValidationError(`Please enter an amount for ${inst.title}, or remove that part.`);
+        return;
+      }
+      const amt = isBlankAmt ? 0 : Number(inst.amount);
       if (isNaN(amt) || amt < 0) {
         setValidationError(`Instalment Part #${i + 1} (${inst.title}) amount cannot be negative or invalid.`);
         return;
@@ -380,10 +403,14 @@ export default function LedgerPage() {
         setValidationError(`Please select a valid payment date for ${inst.title}.`);
         return;
       }
+      // If only 1 initial blank row exists and amount was left blank, save contract cost cleanly without dummy ₹0 row
+      if (!(isBlankAmt && modalInstalments.length === 1)) {
+        sanitizedInstalments.push({ ...inst, amount: amt });
+      }
     }
 
     // Validation 5: Total sum vs Agreed cost
-    const totalInstalmentsSum = modalInstalments.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+    const totalInstalmentsSum = sanitizedInstalments.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
     if (totalInstalmentsSum > agreedCostNum) {
       setValidationError(`Total payment instalments sum (₹${totalInstalmentsSum.toLocaleString('en-IN')}) cannot exceed Total Agreed Cost (₹${agreedCostNum.toLocaleString('en-IN')}).`);
       return;
@@ -393,7 +420,7 @@ export default function LedgerPage() {
       projectName: modalProjectName.trim(),
       agreedProjectCost: agreedCostNum,
       contractDate: modalContractDate,
-      instalments: modalInstalments
+      instalments: sanitizedInstalments
     });
 
     refreshData();
@@ -438,19 +465,34 @@ export default function LedgerPage() {
   const modalTotalPending = Math.max(0, modalTotalPlan - modalTotalCollected);
 
   const handleCreateDealDoneCustomer = useCallback((payload) => {
+    const dealAmt = Number(payload.dealAmount) || 0;
+    const advAmt = Math.max(0, Number(payload.advanceAmount) || 0);
     const saved = saveLead({
       ...payload,
       status: 'Deal Done',
-      leadStatus: 'Deal Done'
+      leadStatus: 'Deal Done',
+      ...(dealAmt > 0 ? { leadValue: dealAmt, dealAmount: dealAmt, advanceAmount: advAmt } : {})
     }, user);
 
     if (saved && saved.id) {
-      saveLedgerAccount(saved.id, {
-        projectName: saved.company || saved.customerName ? `${saved.company || saved.customerName} Project` : 'Project Development',
-        agreedProjectCost: 0,
-        contractDate: new Date().toISOString().split('T')[0],
-        instalments: []
-      });
+      const projName = saved.company || saved.customerName ? `${saved.company || saved.customerName} Project` : 'Project Development';
+      if (dealAmt > 0) {
+        syncDealDoneToLedger(saved.id, {
+          dealAmount: dealAmt,
+          advanceAmount: advAmt,
+          followupDate: new Date().toISOString().split('T')[0],
+          projectName: projName,
+          recordedBy: user?.name || user?.username || 'Staff',
+          recordedById: String(user?.id || user?._id || '')
+        });
+      } else {
+        saveLedgerAccount(saved.id, {
+          projectName: projName,
+          agreedProjectCost: 0,
+          contractDate: new Date().toISOString().split('T')[0],
+          instalments: []
+        });
+      }
       setSelectedClientId(saved.id);
     }
     refreshData();
@@ -588,14 +630,20 @@ export default function LedgerPage() {
                         <div
                           key={c.id}
                           onClick={() => setSelectedClientId(c.id)}
-                          className={`client-card-item ${isSelected ? 'selected' : ''}`}
+                          className={`client-card-item ${isSelected ? 'selected' : ''} ${c.isFreshDeal ? 'is-deal-blink' : ''}`}
                         >
                           <div className="client-item-left">
                             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                               <span className="client-item-name">{c.name}</span>
-                              <span style={{ fontSize: '0.65rem', fontWeight: 800, background: '#DCFCE7', color: '#16A34A', padding: '1px 6px', borderRadius: '999px' }}>
-                                Deal Done
-                              </span>
+                              {c.isFreshDeal ? (
+                                <span className="ledger-deal-blink-badge">
+                                  <span className="ledger-blink-dot" /> NEW DEAL
+                                </span>
+                              ) : (
+                                <span style={{ fontSize: '0.65rem', fontWeight: 800, background: '#DCFCE7', color: '#16A34A', padding: '1px 6px', borderRadius: '999px' }}>
+                                  Deal Done
+                                </span>
+                              )}
                               {c.isSplitDeal && (
                                 <span style={{ fontSize: '0.65rem', fontWeight: 800, background: '#EEF2FF', color: '#4F46E5', padding: '1px 6px', borderRadius: '999px', border: '1px solid #C7D2FE' }}>
                                   50/50 Split
@@ -607,6 +655,11 @@ export default function LedgerPage() {
                           </div>
 
                           <div className="client-item-right">
+                            {cCalc.totalAgreed > 0 && (
+                              <span className="ledger-card-deal-total">
+                                Deal: ₹{cCalc.totalAgreed.toLocaleString('en-IN')}
+                              </span>
+                            )}
                             {cCalc.totalAgreed === 0 ? (
                               <span className="dues-badge no-tx">No transactions</span>
                             ) : cCalc.remainingDues > 0 ? (
@@ -657,6 +710,11 @@ export default function LedgerPage() {
                       <div className="client-info-box">
                         <div className="client-title-row">
                           <h2 className="client-full-name">{selectedClient.name}</h2>
+                          {selectedClient.isFreshDeal && (
+                            <span className="ledger-deal-blink-badge">
+                              <span className="ledger-blink-dot" /> DEAL SYNCED
+                            </span>
+                          )}
                           {currentCalc.remainingDues > 0 ? (
                             <span className="status-pill-unpaid">
                               <AlertCircle size={12} /> ₹{currentCalc.remainingDues.toLocaleString('en-IN')} Unpaid Dues
@@ -1043,33 +1101,6 @@ export default function LedgerPage() {
 
                 {/* SECTION 2: PAYMENT INSTALMENTS */}
                 <div style={{ marginTop: '20px' }}>
-                  {modalTotalPlan > 0 && modalTotalCollected === modalTotalPlan && (
-                    <div className="all-payment-done-card" style={{ marginBottom: '20px' }}>
-                      <div className="done-badge-ring">
-                        <CheckCircle2 size={32} style={{ color: '#16A34A' }} />
-                      </div>
-                      <h3 className="done-card-title">All Payment is Done!</h3>
-                      <p className="done-card-sub">
-                        Total agreed contract cost of <strong>₹{modalTotalPlan.toLocaleString('en-IN')}</strong> has been 100% collected & settled across {modalInstalments.length} payment instalments. No pending dues remain.
-                      </p>
-
-                      <div className="done-summary-strip">
-                        <div className="strip-item">
-                          <span className="lbl">Agreed Contract Cost</span>
-                          <span className="val purple">₹{modalTotalPlan.toLocaleString('en-IN')}</span>
-                        </div>
-                        <div className="strip-item">
-                          <span className="lbl">Total Collected</span>
-                          <span className="val green">₹{modalTotalCollected.toLocaleString('en-IN')}</span>
-                        </div>
-                        <div className="strip-item">
-                          <span className="lbl">Account Status</span>
-                          <span className="val green-badge">✓ 100% Fully Settled</span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
                   <div className="section-label-hdr">
                     <span>PAYMENT INSTALMENTS ({modalInstalments.length})</span>
                     <button
@@ -1115,10 +1146,11 @@ export default function LedgerPage() {
                               <span>₹</span>
                               <input
                                 type="number"
+                                min="0"
                                 value={inst.amount}
                                 onChange={(e) => handleUpdateInstalmentField(idx, 'amount', e.target.value)}
                                 className="ledger-inp-field"
-                                placeholder="0"
+                                placeholder="Enter amount"
                               />
                             </div>
                           </div>
@@ -1174,6 +1206,34 @@ export default function LedgerPage() {
                       </div>
                     ))}
                   </div>
+
+                  {/* DEAL PAYMENT CONFIRMATION BANNER (SHOWN AT BOTTOM ONCE USER ENTERS FULL PAYMENT) */}
+                  {modalTotalPlan > 0 && modalTotalCollected === modalTotalPlan && !modalInstalments.some(i => i.amount === '' || i.amount === null || i.amount === undefined) && (
+                    <div className="all-payment-done-card" style={{ marginTop: '20px', marginBottom: 0 }}>
+                      <div className="done-badge-ring">
+                        <CheckCircle2 size={32} style={{ color: '#16A34A' }} />
+                      </div>
+                      <h3 className="done-card-title">All Payment is Done!</h3>
+                      <p className="done-card-sub">
+                        Total agreed contract cost of <strong>₹{modalTotalPlan.toLocaleString('en-IN')}</strong> has been 100% collected & settled across {modalInstalments.length} payment instalments. No pending dues remain.
+                      </p>
+
+                      <div className="done-summary-strip">
+                        <div className="strip-item">
+                          <span className="lbl">Agreed Contract Cost</span>
+                          <span className="val purple">₹{modalTotalPlan.toLocaleString('en-IN')}</span>
+                        </div>
+                        <div className="strip-item">
+                          <span className="lbl">Total Collected</span>
+                          <span className="val green">₹{modalTotalCollected.toLocaleString('en-IN')}</span>
+                        </div>
+                        <div className="strip-item">
+                          <span className="lbl">Account Status</span>
+                          <span className="val green-badge">✓ 100% Fully Settled</span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 

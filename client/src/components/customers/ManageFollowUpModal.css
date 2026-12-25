@@ -1340,5 +1340,254 @@
   }
 }
 
+/* ══════════════════════════════════════════════════════════════════════
+   DEAL DONE PRICING BOX (TOTAL DEAL & ADVANCE RECEIVED -> LEDGER SYNC)
+   ══════════════════════════════════════════════════════════════════════ */
+.mfu-deal-pricing-box {
+  background: linear-gradient(135deg, #F0FDF4 0%, #ECFDF5 60%, #F5F3FF 100%);
+  border: 1.5px solid #A7F3D0;
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mfu-dp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mfu-dp-title {
+  font-size: 0.79rem;
+  font-weight: 800;
+  color: #065F46;
+  letter-spacing: 0.01em;
+}
+
+.mfu-dp-badge {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #10B981;
+  color: #FFFFFF;
+}
+
+.mfu-dp-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.mfu-dp-currency {
+  position: absolute;
+  left: 12px;
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #059669;
+  pointer-events: none;
+}
+
+.mfu-dp-input {
+  padding-left: 26px !important;
+  background: #FFFFFF !important;
+  border-color: #A7F3D0 !important;
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.mfu-dp-input:focus {
+  border-color: #10B981 !important;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.16) !important;
+}
+
+.mfu-dp-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(16, 185, 129, 0.35);
+}
+
+.mfu-dp-summary-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mfu-dp-pill {
+  font-size: 0.72rem;
+  font-weight: 750;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mfu-dp-pill.deal {
+  background: rgba(124, 58, 237, 0.12);
+  color: #6D28D9;
+}
+
+.mfu-dp-pill.adv {
+  background: rgba(16, 185, 129, 0.15);
+  color: #047857;
+}
+
+.mfu-dp-pill.due {
+  background: rgba(225, 29, 72, 0.12);
+  color: #BE123C;
+}
+
+.mfu-dp-pill.settled {
+  background: #10B981;
+  color: #FFFFFF;
+}
+
+.mfu-dp-method-select {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid #A7F3D0;
+  background: #FFFFFF;
+  color: #065F46;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mfu-chip-deal-val {
+  background: #F5F3FF;
+  border-color: #DDD6FE;
+  color: #5B21B6;
+}
+
+[data-theme='dark'] .mfu-deal-pricing-box,
+.dark .mfu-deal-pricing-box {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.12) 0%, rgba(15, 23, 42, 0.92) 70%, rgba(124, 58, 237, 0.14) 100%);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+[data-theme='dark'] .mfu-dp-title,
+.dark .mfu-dp-title {
+  color: #6EE7B7;
+}
+
+[data-theme='dark'] .mfu-dp-currency,
+.dark .mfu-dp-currency {
+  color: #34D399;
+}
+
+[data-theme='dark'] .mfu-dp-input,
+.dark .mfu-dp-input,
+[data-theme='dark'] .mfu-dp-method-select,
+.dark .mfu-dp-method-select {
+  background: #0F172A !important;
+  color: #F8FAFC !important;
+  border-color: rgba(52, 211, 153, 0.35) !important;
+}
+
+[data-theme='dark'] .mfu-dp-pill.deal,
+.dark .mfu-dp-pill.deal {
+  background: rgba(167, 139, 250, 0.18);
+  color: #C4B5FD;
+}
+
+[data-theme='dark'] .mfu-dp-pill.adv,
+.dark .mfu-dp-pill.adv {
+  background: rgba(52, 211, 153, 0.18);
+  color: #6EE7B7;
+}
+
+[data-theme='dark'] .mfu-dp-pill.due,
+.dark .mfu-dp-pill.due {
+  background: rgba(251, 113, 133, 0.18);
+  color: #FDA4AF;
+}
+
+[data-theme='dark'] .mfu-chip-deal-val,
+.dark .mfu-chip-deal-val {
+  background: rgba(167, 139, 250, 0.16);
+  border-color: rgba(167, 139, 250, 0.35);
+  color: #DDD6FE;
+}
+
+/* ── EDIT LAST FOLLOW-UP TIMELINE BUTTON & MODE BADGE ── */
+.mfu-tl-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  background: rgba(245, 158, 11, 0.12);
+  color: #D97706;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  transition: all 0.18s ease;
+}
+
+.mfu-tl-edit-btn:hover,
+.mfu-tl-edit-btn.active {
+  background: #F59E0B;
+  color: #FFFFFF;
+  border-color: #F59E0B;
+}
+
+.mfu-tl-card.is-editing {
+  border-color: #F59E0B !important;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.14) !important;
+}
+
+.mfu-cancel-edit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  background: #FEF2F2;
+  color: #DC2626;
+  border: 1px solid #FECACA;
+}
+
+.mfu-cancel-edit-pill:hover {
+  background: #FEE2E2;
+}
+
+[data-theme='dark'] .mfu-tl-edit-btn,
+.dark .mfu-tl-edit-btn {
+  background: rgba(245, 158, 11, 0.18);
+  color: #FCD34D;
+  border-color: rgba(251, 191, 36, 0.4);
+}
+
+[data-theme='dark'] .mfu-tl-edit-btn:hover,
+.dark .mfu-tl-edit-btn:hover,
+[data-theme='dark'] .mfu-tl-edit-btn.active,
+.dark .mfu-tl-edit-btn.active {
+  background: #D97706;
+  color: #FFFFFF;
+  border-color: #D97706;
+}
+
+[data-theme='dark'] .mfu-cancel-edit-pill,
+.dark .mfu-cancel-edit-pill {
+  background: rgba(239, 68, 68, 0.16);
+  color: #FCA5A5;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
 
 

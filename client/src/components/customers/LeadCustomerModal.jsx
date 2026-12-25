@@ -106,6 +106,8 @@ export default function LeadCustomerModal({
     nextFollowupDate:    initialData?.nextFollowupDate    || todayStr,
     preferredTime:       initialData?.preferredTime       || '14:00',
     followupType:        initialData?.followupType        || 'Telephonic',
+    dealAmount:          initialData?.dealAmount          || initialData?.leadValue || '',
+    advanceAmount:       initialData?.advanceAmount       || '',
   });
 
   const [touched,         setTouched]         = useState({});
@@ -145,6 +147,8 @@ export default function LeadCustomerModal({
           nextFollowupDate:    initialData.nextFollowupDate    || todayStr,
           preferredTime:       initialData.preferredTime       || '14:00',
           followupType:        initialData.followupType        || 'Telephonic',
+          dealAmount:          initialData.dealAmount          || initialData.leadValue || '',
+          advanceAmount:       initialData.advanceAmount       || '',
         });
       } else {
         setFormData({
@@ -171,6 +175,8 @@ export default function LeadCustomerModal({
           nextFollowupDate:    todayStr,
           preferredTime:       '14:00',
           followupType:        'Telephonic',
+          dealAmount:          '',
+          advanceAmount:       '',
         });
 
         customerService.getNextInquiryNumber().then(res => {
@@ -228,6 +234,19 @@ export default function LeadCustomerModal({
     }
 
     if (!isDealDoneMode && d.leadStatus === 'cold' && !d.disqualifiedReason) errs.disqualifiedReason = 'Please select a disqualification reason';
+
+    if (isDealDoneMode) {
+      const dAmt = Number(d.dealAmount || 0);
+      const aAmt = Number(d.advanceAmount || 0);
+      if (d.dealAmount !== '' && (isNaN(dAmt) || dAmt < 0)) {
+        errs.dealAmount = 'Deal amount cannot be negative';
+      }
+      if (d.advanceAmount !== '' && (isNaN(aAmt) || aAmt < 0)) {
+        errs.advanceAmount = 'Advance cannot be negative';
+      } else if (dAmt > 0 && aAmt > dAmt) {
+        errs.advanceAmount = 'Advance cannot exceed Total Deal Amount';
+      }
+    }
 
     return errs;
   }
@@ -791,6 +810,7 @@ export default function LeadCustomerModal({
                   <option value="Social Media">Social Media Campaign</option>
                   <option value="Referral">Direct Client Referral</option>
                   <option value="Exhibition">Exhibition &amp; Trade Event</option>
+                  <option value="On Field">On Field</option>
                 </SelectWithOther>
               </div>
             </div>
@@ -873,17 +893,61 @@ export default function LeadCustomerModal({
               </div>
             </div>
 
-            {/* DEAL DONE KHATA CONFIRMATION BANNER */}
+            {/* DEAL DONE KHATA CONFIRMATION BANNER + DEAL PRICING */}
             {isDealDoneMode && (
-              <div className="lcm-deal-done-banner">
-                <div className="lcm-dd-icon-box">
-                  <CheckCircle2 size={16} />
+              <>
+                <div className="lcm-deal-done-banner">
+                  <div className="lcm-dd-icon-box">
+                    <CheckCircle2 size={16} />
+                  </div>
+                  <div className="lcm-dd-body">
+                    <span className="lcm-dd-title">Direct Khata Ledger Registration</span>
+                    <span className="lcm-dd-sub">Client will be saved as Deal Done and active in Customer Payment Ledger.</span>
+                  </div>
                 </div>
-                <div className="lcm-dd-body">
-                  <span className="lcm-dd-title">Direct Khata Ledger Registration</span>
-                  <span className="lcm-dd-sub">Client will be saved as Deal Done and active in Customer Payment Ledger.</span>
+
+                <div className="lcm-grid-2" style={{ marginTop: '10px' }}>
+                  <div className="lcm-field">
+                    <label className="lcm-label">
+                      <span className="lcm-label-icon"><TrendingUp size={13} /></span>
+                      <span className="lcm-label-text">TOTAL DEAL AMOUNT (₹)</span>
+                    </label>
+                    <div className={`lcm-input-wrap ${fstate('dealAmount')}`}>
+                      <input
+                        type="number"
+                        min="0"
+                        className="lcm-input"
+                        placeholder="e.g. 50000"
+                        value={formData.dealAmount}
+                        onChange={e => handleChange('dealAmount', e.target.value)}
+                      />
+                    </div>
+                    {errors.dealAmount && (
+                      <span className="lcm-err-txt"><AlertCircle size={12} /> {errors.dealAmount}</span>
+                    )}
+                  </div>
+
+                  <div className="lcm-field">
+                    <label className="lcm-label">
+                      <span className="lcm-label-icon"><CheckCircle2 size={13} /></span>
+                      <span className="lcm-label-text">ADVANCE RECEIVED (₹)</span>
+                    </label>
+                    <div className={`lcm-input-wrap ${fstate('advanceAmount')}`}>
+                      <input
+                        type="number"
+                        min="0"
+                        className="lcm-input"
+                        placeholder="e.g. 10000"
+                        value={formData.advanceAmount}
+                        onChange={e => handleChange('advanceAmount', e.target.value)}
+                      />
+                    </div>
+                    {errors.advanceAmount && (
+                      <span className="lcm-err-txt"><AlertCircle size={12} /> {errors.advanceAmount}</span>
+                    )}
+                  </div>
                 </div>
-              </div>
+              </>
             )}
 
             {/* DYNAMIC WORKFLOW CONTAINER */}

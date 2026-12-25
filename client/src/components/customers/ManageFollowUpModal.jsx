@@ -6,9 +6,9 @@ import {
   X, PhoneCall, Calendar, Clock, User, Building2, Phone, MessageSquare,
   Mail, Handshake, Video, Sparkles, CheckCircle2, History, AlertCircle,
   Plus, RotateCcw, Save, ShieldCheck, Tag, FileText, ArrowRight, UserCheck,
-  ChevronDown, Check, Flame, Zap, Lightbulb, Snowflake, XCircle
+  ChevronDown, Check, Flame, Zap, Lightbulb, Snowflake, XCircle, Edit2
 } from 'lucide-react';
-import { getCustomerFollowupHistory, addCustomerFollowup, resolveEffectiveAssignee } from '../../utils/crmStore';
+import { getCustomerFollowupHistory, addCustomerFollowup, updateCustomerLastFollowup, resolveEffectiveAssignee, getClientLedgerSummary } from '../../utils/crmStore';
 import { formatDateDMY } from '../../utils/dateUtils';
 import { userService } from '../../services/user.service';
 import SelectWithOther from '../common/SelectWithOther';
@@ -116,22 +116,33 @@ export default function ManageFollowUpModal({
     leadStatus: targetCustomer.leadStatus || targetCustomer.status || 'In-Process',
     assignedToId: defaultAssignedId,
     assignedTo: defaultAssignedName,
-    assignedUntilDate: ''
+    assignedUntilDate: '',
+    dealAmount: targetCustomer.dealAmount || followup?.dealAmount || targetCustomer.leadValue || '',
+    advanceAmount: targetCustomer.advanceAmount || followup?.advanceAmount || '',
+    paymentMethod: 'UPI / GPay'
   });
 
   const [history, setHistory] = useState([]);
+  const [khataSummary, setKhataSummary] = useState({ exists: false, instalmentsCount: 0, agreedProjectCost: 0, totalPaid: 0 });
+  const pricingEditedRef = React.useRef(false);
+  const [editingHistId, setEditingHistId] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Load history whenever modal opens or customer changes
+  // Load history + authoritative Khata Ledger summary whenever modal opens or customer changes
   useEffect(() => {
     if (isOpen && targetCustomer) {
+      pricingEditedRef.current = false;
+      setEditingHistId(null);
       const historyRecords = getCustomerFollowupHistory(
         targetLeadId,
         customerName,
         inquiryNo
       );
       setHistory(historyRecords);
+
+      const liveKhata = getClientLedgerSummary(targetCustomer);
+      setKhataSummary(liveKhata);
 
       const eff = resolveEffectiveAssignee(followup || targetCustomer, todayStr);
       const existingAssignedId = eff.assignedToId || targetCustomer.assignedToId || followup?.assignedToId || defaultAssignedId;
@@ -150,6 +161,14 @@ export default function ManageFollowUpModal({
 
       const isInitClosed = initialLeadStatus === 'Deal Done' || initialLeadStatus === 'Deal Cancelled' || initialLeadStatus === 'Cold';
 
+      const resolvedDealAmt = liveKhata.exists
+        ? (liveKhata.agreedProjectCost > 0 ? liveKhata.agreedProjectCost : '')
+        : (targetCustomer.dealAmount || followup?.dealAmount || targetCustomer.leadValue || '');
+
+      const resolvedAdvAmt = liveKhata.exists
+        ? (liveKhata.totalPaid > 0 ? liveKhata.totalPaid : '')
+        : (targetCustomer.advanceAmount || followup?.advanceAmount || '');
+
       setForm({
         followupType: followup?.followupType || 'Telephonic',
         followupDate: todayStr,
@@ -159,15 +178,39 @@ export default function ManageFollowUpModal({
         leadStatus: initialLeadStatus,
         assignedToId: existingAssignedId,
         assignedTo: existingAssignedName,
-        assignedUntilDate: existingUntilDate
+        assignedUntilDate: existingUntilDate,
+        dealAmount: resolvedDealAmt,
+        advanceAmount: resolvedAdvAmt,
+        paymentMethod: liveKhata.exists ? (liveKhata.latestPaymentMethod || 'UPI / GPay') : 'UPI / GPay'
       });
       setErrorMsg('');
     }
   }, [isOpen, customer, followup, currentUser]);
 
+  // Keep Deal/Advance in sync live if Khata Ledger changes while modal is open or during background API sync
+  useEffect(() => {
+    if (!isOpen || !targetCustomer || typeof window === 'undefined') return;
+    const syncFromLiveKhata = () => {
+      const liveKhata = getClientLedgerSummary(targetCustomer);
+      setKhataSummary(liveKhata);
+      if (liveKhata.exists && !pricingEditedRef.current) {
+        setForm((prev) => ({
+          ...prev,
+          dealAmount: liveKhata.agreedProjectCost > 0 ? liveKhata.agreedProjectCost : '',
+          advanceAmount: liveKhata.totalPaid > 0 ? liveKhata.totalPaid : '',
+          paymentMethod: liveKhata.latestPaymentMethod || prev.paymentMethod || 'UPI / GPay'
+        }));
+      }
+    };
+    window.addEventListener('crm_store_updated', syncFromLiveKhata);
+    return () => window.removeEventListener('crm_store_updated', syncFromLiveKhata);
+  }, [isOpen, targetLeadId, customerName, inquiryNo]);
+
   if (!isOpen || !mounted) return null;
 
   const handleClear = () => {
+    pricingEditedRef.current = false;
+    setEditingHistId(null);
     setForm({
       followupType: 'Telephonic',
       followupDate: todayStr,
@@ -177,7 +220,60 @@ export default function ManageFollowUpModal({
       leadStatus: 'In-Process',
       assignedToId: defaultAssignedId,
       assignedTo: defaultAssignedName,
-      assignedUntilDate: ''
+      assignedUntilDate: '',
+      dealAmount: '',
+      advanceAmount: '',
+      paymentMethod: 'UPI / GPay'
+    });
+    setErrorMsg('');
+  };
+
+  const handleEditLastFollowup = (h) => {
+    if (!h) return;
+    pricingEditedRef.current = false;
+    setEditingHistId(String(h.id || h._id || '__LAST__'));
+
+    const rawStatus = h.leadStatus || h.status || targetCustomer?.leadStatus || followup?.leadStatus || 'Warm';
+    const norm = String(rawStatus).toLowerCase();
+    let normalizedStatus = 'Warm';
+    if (norm.includes('done') || norm.includes('won')) normalizedStatus = 'Deal Done';
+    else if (norm.includes('cancel') || norm.includes('lost')) normalizedStatus = 'Deal Cancelled';
+    else if (norm.includes('cold')) normalizedStatus = 'Cold';
+    else if (norm.includes('hot')) normalizedStatus = 'Hot';
+    else if (norm.includes('prospect')) normalizedStatus = 'Prospect';
+
+    const isClosedEntry = normalizedStatus === 'Deal Done' || normalizedStatus === 'Deal Cancelled' || normalizedStatus === 'Cold';
+
+    const matchedEmp = selectEmployees.find(
+      (emp) =>
+        (h.assignedToId && String(emp._id || emp.id) === String(h.assignedToId)) ||
+        (h.assignedToUsername && emp.username === h.assignedToUsername) ||
+        (h.assignedTo && (emp.name || '').toLowerCase() === String(h.assignedTo).toLowerCase())
+    );
+    const resolvedAssignId = matchedEmp ? String(matchedEmp._id || matchedEmp.id) : (h.assignedToId || defaultAssignedId);
+    const resolvedAssignName = matchedEmp ? (matchedEmp.name || matchedEmp.username) : (h.assignedTo || defaultAssignedName);
+
+    const liveKhata = getClientLedgerSummary(targetCustomer);
+    const dealVal = liveKhata.exists
+      ? (liveKhata.agreedProjectCost > 0 ? liveKhata.agreedProjectCost : '')
+      : (h.dealAmount || targetCustomer?.dealAmount || targetCustomer?.leadValue || '');
+    const advVal = liveKhata.exists
+      ? (liveKhata.totalPaid > 0 ? liveKhata.totalPaid : '')
+      : (h.advanceAmount || targetCustomer?.advanceAmount || '');
+
+    setForm({
+      followupType: h.followupType || 'Telephonic',
+      followupDate: h.followupDate || todayStr,
+      notes: h.notes || h.meetingNotes || '',
+      nextFollowupDate: isClosedEntry ? '—' : (h.nextFollowupDate && h.nextFollowupDate !== '—' ? h.nextFollowupDate : todayStr),
+      preferredTime: isClosedEntry ? '' : (h.preferredTime || '14:00'),
+      leadStatus: normalizedStatus,
+      assignedToId: resolvedAssignId,
+      assignedTo: resolvedAssignName,
+      assignedUntilDate: targetCustomer?.assignedUntilDate || '',
+      dealAmount: dealVal,
+      advanceAmount: advVal,
+      paymentMethod: liveKhata.exists ? (liveKhata.latestPaymentMethod || 'UPI / GPay') : 'UPI / GPay'
     });
     setErrorMsg('');
   };
@@ -187,6 +283,25 @@ export default function ManageFollowUpModal({
     if (!form.notes.trim()) {
       setErrorMsg('Meeting Notes & Discussion remarks are required');
       return;
+    }
+
+    const isDealDoneSelected = form.leadStatus === 'Deal Done';
+    const parsedDealAmt = Number(form.dealAmount);
+    const parsedAdvanceAmt = form.advanceAmount === '' || form.advanceAmount === undefined ? 0 : Number(form.advanceAmount);
+
+    if (isDealDoneSelected) {
+      if (!form.dealAmount || isNaN(parsedDealAmt) || parsedDealAmt <= 0) {
+        setErrorMsg('Please enter Total Deal Amount (greater than ₹0) when marking Deal Done');
+        return;
+      }
+      if (isNaN(parsedAdvanceAmt) || parsedAdvanceAmt < 0) {
+        setErrorMsg('Advance Received amount cannot be negative');
+        return;
+      }
+      if (parsedAdvanceAmt > parsedDealAmt) {
+        setErrorMsg('Advance Received cannot exceed Total Deal Amount');
+        return;
+      }
     }
 
     setIsSubmitting(true);
@@ -204,7 +319,8 @@ export default function ManageFollowUpModal({
 
     const isColdOrClosed = form.leadStatus === 'Cold' || form.leadStatus === 'Deal Cancelled' || form.leadStatus === 'Deal Done' || form.leadStatus === 'Closed';
 
-    if (!isColdOrClosed && form.nextFollowupDate && form.nextFollowupDate < todayStr) {
+    if (!isColdOrClosed && !editingHistId && form.nextFollowupDate && form.nextFollowupDate < todayStr) {
+      setIsSubmitting(false);
       setErrorMsg('Next follow-up date cannot be in the past. Please select today or a future date.');
       return;
     }
@@ -223,6 +339,15 @@ export default function ManageFollowUpModal({
       notes: form.notes,
       leadStatus: form.leadStatus,
       status: isColdOrClosed ? 'No FollowUp' : 'Active',
+      ...(isDealDoneSelected ? {
+        dealAmount: parsedDealAmt,
+        advanceAmount: parsedAdvanceAmt,
+        paymentMethod: form.paymentMethod || 'UPI / GPay',
+        _explicitDealAmountsEdited: (
+          parsedDealAmt !== (Number(khataSummary.agreedProjectCost) || 0) ||
+          parsedAdvanceAmt !== (Number(khataSummary.totalPaid) || 0)
+        )
+      } : {}),
       assignedTo: assignedName,
       assignedToId: assignedId,
       assignedToUsername: assignedUsername,
@@ -230,10 +355,13 @@ export default function ManageFollowUpModal({
       originalAssignerId: currentUserId,
       originalAssignerName: currentUserName,
       createdBy: currentUserName,
-      createdById: currentUserId
+      createdById: currentUserId,
+      ...(editingHistId ? { editingHistId } : {})
     };
 
-    const savedRecord = addCustomerFollowup(payload, currentUser);
+    const savedRecord = editingHistId
+      ? updateCustomerLastFollowup(payload, currentUser)
+      : addCustomerFollowup(payload, currentUser);
     setIsSubmitting(false);
 
     // Refresh local history
@@ -294,9 +422,20 @@ export default function ManageFollowUpModal({
 
           {/* ── LEFT COLUMN: LOG FOLLOW-UP FORM ─────────────── */}
           <div className="mfu-col-left">
-            <div className="mfu-sec-title">
-              <Plus size={16} className="mfu-sec-ico" />
-              <span>Log New Interaction</span>
+            <div className="mfu-sec-title" style={{ justifyContent: 'space-between' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                {editingHistId ? <Edit2 size={15} className="mfu-sec-ico" /> : <Plus size={16} className="mfu-sec-ico" />}
+                <span>{editingHistId ? 'Edit Last Follow-Up Interaction' : 'Log New Interaction'}</span>
+              </span>
+              {editingHistId && (
+                <button
+                  type="button"
+                  onClick={handleClear}
+                  className="mfu-cancel-edit-pill"
+                >
+                  <X size={12} /> Cancel Edit
+                </button>
+              )}
             </div>
 
             {errorMsg && (
@@ -412,21 +551,124 @@ export default function ManageFollowUpModal({
                     </div>
                   </div>
 
-                  <div className="mfu-field">
-                    <label className="mfu-label">
-                      <span>Preferred Time</span>
-                    </label>
-                    <div className="mfu-input-wrap">
-                      <input
-                        type="time"
-                        value={form.preferredTime}
-                        onChange={(e) => setForm({ ...form, preferredTime: e.target.value })}
-                        className="mfu-input"
-                      />
+                    <div className="mfu-field">
+                      <label className="mfu-label">
+                        <span>Preferred Time</span>
+                      </label>
+                      <div className="mfu-input-wrap">
+                        <input
+                          type="time"
+                          value={form.preferredTime}
+                          onChange={(e) => setForm({ ...form, preferredTime: e.target.value })}
+                          className="mfu-input"
+                        />
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
+                )}
+
+              {/* DEAL DONE PRICING: TOTAL DEAL AMOUNT & ADVANCE RECEIVED */}
+              {form.leadStatus === 'Deal Done' && (() => {
+                const dAmt = Number(form.dealAmount) || 0;
+                const aAmt = Math.max(0, Number(form.advanceAmount) || 0);
+                const remAmt = Math.max(0, dAmt - aAmt);
+
+                return (
+                  <div className="mfu-deal-pricing-box animate-fade-in">
+                    <div className="mfu-dp-header">
+                      <span className="mfu-dp-title">Deal Value &amp; Advance Payment (Auto-Sync to Ledger)</span>
+                      <span className="mfu-dp-badge">Khata Sync</span>
+                    </div>
+
+                    <div className="mfu-grid-2">
+                      <div className="mfu-field">
+                        <label className="mfu-label">
+                          <span>Total Deal Amount (₹)</span>
+                          <span className="mfu-req">*</span>
+                        </label>
+                        <div className="mfu-dp-input-wrap">
+                          <span className="mfu-dp-currency">₹</span>
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            required
+                            placeholder="e.g. 50000"
+                            value={form.dealAmount}
+                            onChange={(e) => {
+                              pricingEditedRef.current = true;
+                              setForm({ ...form, dealAmount: e.target.value });
+                              if (errorMsg) setErrorMsg('');
+                            }}
+                            className="mfu-input mfu-dp-input"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="mfu-field">
+                        <label className="mfu-label">
+                          <span>
+                            {khataSummary.exists && khataSummary.instalmentsCount > 1
+                              ? `Total Paid in Khata (${khataSummary.instalmentsCount} parts)`
+                              : 'Advance / Paid Received (₹)'}
+                          </span>
+                        </label>
+                        <div className="mfu-dp-input-wrap">
+                          <span className="mfu-dp-currency">₹</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            readOnly={khataSummary.exists && khataSummary.instalmentsCount > 1}
+                            placeholder="e.g. 10000 (0 if none)"
+                            value={form.advanceAmount}
+                            onChange={(e) => {
+                              pricingEditedRef.current = true;
+                              setForm({ ...form, advanceAmount: e.target.value });
+                              if (errorMsg) setErrorMsg('');
+                            }}
+                            title={khataSummary.exists && khataSummary.instalmentsCount > 1
+                              ? 'Multiple payment instalments exist in Khata. Edit instalments directly in Ledger.'
+                              : undefined}
+                            className="mfu-input mfu-dp-input"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mfu-dp-footer-row">
+                      <div className="mfu-dp-summary-pills">
+                        <span className="mfu-dp-pill deal">
+                          Deal: ₹{dAmt.toLocaleString('en-IN')}
+                        </span>
+                        <span className="mfu-dp-pill adv">
+                          Advance: ₹{aAmt.toLocaleString('en-IN')}
+                        </span>
+                        <span className={`mfu-dp-pill ${remAmt === 0 && dAmt > 0 ? 'settled' : 'due'}`}>
+                          {remAmt === 0 && dAmt > 0
+                            ? '✓ Fully Paid'
+                            : `Balance Due: ₹${remAmt.toLocaleString('en-IN')}`}
+                        </span>
+                      </div>
+
+                      {aAmt > 0 && (
+                        <select
+                          value={form.paymentMethod || 'UPI / GPay'}
+                          onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}
+                          className="mfu-dp-method-select"
+                          title="Advance Payment Mode"
+                        >
+                          <option value="UPI / GPay">UPI / GPay</option>
+                          <option value="Bank Transfer">Bank Transfer</option>
+                          <option value="Cash">Cash</option>
+                          <option value="Cheque">Cheque</option>
+                          <option value="Card">Card</option>
+                        </select>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* LEAD STATUS & ASSIGN TO */}
               <div className="mfu-grid-2">
@@ -517,7 +759,7 @@ export default function ManageFollowUpModal({
                   className="mfu-btn mfu-btn-clear"
                 >
                   <RotateCcw size={15} />
-                  <span>Clear &amp; Reset</span>
+                  <span>{editingHistId ? 'Cancel Edit' : 'Clear & Reset'}</span>
                 </button>
 
                 <button
@@ -526,7 +768,7 @@ export default function ManageFollowUpModal({
                   className="mfu-btn mfu-btn-save"
                 >
                   <Save size={16} />
-                  <span>{isSubmitting ? 'Saving...' : 'Save Follow-Up'}</span>
+                  <span>{isSubmitting ? 'Saving...' : editingHistId ? 'Update Last Follow-Up' : 'Save Follow-Up'}</span>
                 </button>
               </div>
             </form>
@@ -586,6 +828,8 @@ export default function ManageFollowUpModal({
                 history.map((h, index) => {
                   const FTypeIcon =
                     FOLLOWUP_TYPES.find((t) => t.value === h.followupType)?.icon || Phone;
+                  const isLatestEntry = index === 0;
+                  const isCurrentlyEditing = isLatestEntry && Boolean(editingHistId);
 
                   return (
                     <div key={h.id ? `${h.id}-${index}` : index} className="mfu-tl-item animate-fade-in">
@@ -594,7 +838,7 @@ export default function ManageFollowUpModal({
                         {index !== history.length - 1 && <div className="mfu-tl-line" />}
                       </div>
 
-                      <div className="mfu-tl-card">
+                      <div className={`mfu-tl-card ${isCurrentlyEditing ? 'is-editing' : ''}`}>
                         <div className="mfu-tl-card-hdr">
                           <div className="mfu-tl-hdr-badges-left">
                             <div className="mfu-tl-type-badge">
@@ -618,10 +862,21 @@ export default function ManageFollowUpModal({
                             })()}
                           </div>
 
-                          <div className="mfu-tl-dates-row">
+                          <div className="mfu-tl-dates-row" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                             <span className="mfu-tl-dt">
                               <Calendar size={11} /> {formatDateDMY(h.followupDate)}
                             </span>
+                            {isLatestEntry && (
+                              <button
+                                type="button"
+                                onClick={() => handleEditLastFollowup(h)}
+                                className={`mfu-tl-edit-btn ${isCurrentlyEditing ? 'active' : ''}`}
+                                title="Edit Last Follow-Up Entry"
+                              >
+                                <Edit2 size={11} />
+                                <span>{isCurrentlyEditing ? 'Editing...' : 'Edit'}</span>
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -647,12 +902,29 @@ export default function ManageFollowUpModal({
                             const isClosed = isItemWon || isItemCancelled || isItemCold || !h.nextFollowupDate || h.nextFollowupDate === '—';
 
                             if (isItemWon) {
+                              const histDeal = (isLatestEntry && khataSummary.exists)
+                                ? (khataSummary.agreedProjectCost || Number(h.dealAmount) || 0)
+                                : (Number(h.dealAmount) || 0);
+                              const histAdv = (isLatestEntry && khataSummary.exists)
+                                ? khataSummary.totalPaid
+                                : (Number(h.advanceAmount) || 0);
                               return (
-                                <div className="mfu-chip mfu-chip-completed" style={{ background: '#ECFDF5', borderColor: '#A7F3D0', color: '#065F46', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                                  <CheckCircle2 size={11} style={{ color: '#10B981' }} />
-                                  <span className="mfu-chip-lbl">Status:</span>
-                                  <span className="mfu-chip-val">Deal Won (No Follow-Up)</span>
-                                </div>
+                                <>
+                                  <div className="mfu-chip mfu-chip-completed" style={{ background: '#ECFDF5', borderColor: '#A7F3D0', color: '#065F46', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                                    <CheckCircle2 size={11} style={{ color: '#10B981' }} />
+                                    <span className="mfu-chip-lbl">Status:</span>
+                                    <span className="mfu-chip-val">Deal Won (No Follow-Up)</span>
+                                  </div>
+                                  {histDeal > 0 && (
+                                    <div className="mfu-chip mfu-chip-deal-val">
+                                      <span className="mfu-chip-lbl">Deal:</span>
+                                      <span className="mfu-chip-val">
+                                        ₹{histDeal.toLocaleString('en-IN')}
+                                        {histAdv > 0 ? ` (Adv: ₹${histAdv.toLocaleString('en-IN')})` : ''}
+                                      </span>
+                                    </div>
+                                  )}
+                                </>
                               );
                             }
 

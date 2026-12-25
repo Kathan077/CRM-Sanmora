@@ -488,10 +488,23 @@ export const syncCrmStoreWithBackendApi = async (params = null, force = false) =
         }
       }
 
-      // 4. Ledger Accounts Cloud Sync
+      // 4. Ledger Accounts Cloud Sync (Timestamp-aware merge so cloud updates always appear across devices)
       if (lRes && lRes.success && lRes.data && typeof lRes.data === 'object') {
         const localLedger = getStoredLedgerAccounts();
-        const mergedLedger = { ...lRes.data, ...localLedger };
+        const mergedLedger = { ...lRes.data };
+        for (const key of Object.keys(localLedger)) {
+          const localAcc = localLedger[key];
+          const cloudAcc = mergedLedger[key];
+          if (!cloudAcc) {
+            mergedLedger[key] = localAcc;
+          } else {
+            const localTs = new Date(localAcc.updatedAt || 0).getTime();
+            const cloudTs = new Date(cloudAcc.updatedAt || 0).getTime();
+            if (localTs > cloudTs) {
+              mergedLedger[key] = localAcc;
+            }
+          }
+        }
         _cachedLedgerAccounts = mergedLedger;
         safeLocalStorageSet(LEDGER_KEY, mergedLedger);
       }
@@ -535,6 +548,26 @@ export const saveLead = (leadData, currentUser = null) => {
   // Persist asynchronously to MongoDB database
   customerService.createCustomer(newLead).then(res => {
     if (res && res.success && res.data) {
+      const realMongoId = String(res.data._id || res.data.id || '');
+      if (realMongoId && realMongoId !== leadId) {
+        const localLedger = getStoredLedgerAccounts();
+        const staged = localLedger[leadId];
+        if (staged) {
+          delete localLedger[leadId];
+          safeLocalStorageSet(LEDGER_KEY, localLedger);
+          _cachedLedgerAccounts = localLedger;
+          const advInst = Array.isArray(staged.instalments) ? staged.instalments[0] : null;
+          syncDealDoneToLedger(realMongoId, {
+            dealAmount: Number(staged.agreedProjectCost || newLead.dealAmount || 0),
+            advanceAmount: advInst ? Number(advInst.amount || 0) : (Number(newLead.advanceAmount) || 0),
+            followupDate: staged.contractDate || new Date().toISOString().split('T')[0],
+            paymentMethod: advInst?.paymentMethod || 'UPI / GPay',
+            projectName: staged.projectName,
+            recordedBy: creatorName,
+            recordedById: creatorId
+          });
+        }
+      }
       syncCrmStoreWithBackendApi(null, true);
     }
   }).catch(e => console.warn('[MongoDB Customer Create Error]:', e.message));
@@ -943,9 +976,76 @@ export const getDealRevenueSplit = (leadOrCustomer, totalAmount = 0) => {
   };
 };
 
+const isDealDoneStatusText = (statusVal = '', closingReason = '') => {
+  const combined = `${String(statusVal || '')} ${String(closingReason || '')}`.toLowerCase().trim();
+  if (!combined || combined.includes('cancel') || combined.includes('lost')) {
+    return false;
+  }
+  return (
+    combined === 'deal done' ||
+    combined === 'deal_done' ||
+    combined === 'dealdone' ||
+    combined === 'won' ||
+    combined === 'deal won' ||
+    combined === 'converted' ||
+    combined.includes('deal done') ||
+    combined.includes('deal won')
+  );
+};
+
+export const isDealDoneRecord = (record, extraRecord = null) => {
+  const candidates = [record, extraRecord].filter(Boolean);
+  for (const item of candidates) {
+    if (
+      isDealDoneStatusText(item.status, item.closingReason) ||
+      isDealDoneStatusText(item.leadStatus, item.closingReason) ||
+      Number(item.dealAmount) > 0
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+export const isDealDoneProtectedRecord = (record, extraRecord = null) => {
+  if (!record) return false;
+  if (isDealDoneRecord(record, extraRecord)) return true;
+
+  const summary = getClientLedgerSummary(record);
+  if (summary && summary.exists && (summary.agreedProjectCost > 0 || summary.instalmentsCount > 0)) {
+    return true;
+  }
+
+  const rawId = String(record.leadId || record._id || record.id || '').replace(/^lead-/, '').trim();
+  const rawInq = String(record.inquiryNo || '').trim().toLowerCase();
+  const isValidInq = rawInq && rawInq !== '#inq-0000' && rawInq !== 'inq-0000';
+
+  const matchingLead = getStoredLeads().find((l) => {
+    const lIds = [String(l._id || ''), String(l.id || '')].filter(Boolean);
+    if (rawId && lIds.includes(rawId)) return true;
+    if (isValidInq && l.inquiryNo && String(l.inquiryNo).trim().toLowerCase() === rawInq) return true;
+    return false;
+  });
+  if (matchingLead && isDealDoneRecord(matchingLead)) return true;
+
+  const matchingFup = getStoredFollowups().find((f) => {
+    const fIds = [String(f.leadId || '').replace(/^lead-/, ''), String(f._id || ''), String(f.id || '')].filter(Boolean);
+    if (rawId && fIds.includes(rawId)) return true;
+    if (isValidInq && f.inquiryNo && String(f.inquiryNo).trim().toLowerCase() === rawInq) return true;
+    return false;
+  });
+  if (matchingFup && isDealDoneRecord(matchingFup)) return true;
+
+  return false;
+};
+
 export const deleteLead = (leadId) => {
   const currentLeads = getStoredLeads();
   const targetLead = currentLeads.find(l => l.id === leadId || l._id === leadId);
+  if (targetLead && isDealDoneProtectedRecord(targetLead)) {
+    console.warn('[Protected Deal]: Deletion blocked for Deal Done customer:', targetLead.customerName || leadId);
+    return currentLeads;
+  }
   const updatedLeads = currentLeads.filter((l) => l.id !== leadId && l._id !== leadId);
 
   const mongoId = targetLead?._id || targetLead?.id || leadId;
@@ -1172,6 +1272,8 @@ export const addCustomerFollowup = (fupData, currentUser = null) => {
   const rawLSt = String(fupData.leadStatus || (existing ? existing.leadStatus : 'Warm')).toLowerCase();
   const leadStatusValue = (rawLSt.includes('done') || rawLSt.includes('won')) ? 'Deal Done' : (fupData.leadStatus || (existing ? existing.leadStatus : 'Warm'));
   const isInactive = rawLSt.includes('cold') || rawLSt.includes('cancel') || rawLSt.includes('lost') || rawLSt.includes('done') || rawLSt.includes('won') || rawLSt.includes('closed') || fupData.status === 'No FollowUp';
+  const dealAmtNum = Number(fupData.dealAmount) || 0;
+  const advAmtNum = Math.max(0, Number(fupData.advanceAmount) || 0);
 
   const newHistoryItem = {
     id: `hist-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
@@ -1181,6 +1283,7 @@ export const addCustomerFollowup = (fupData, currentUser = null) => {
     notes: fupData.notes || fupData.meetingNotes || 'Follow-up interaction logged',
     nextFollowupDate: isInactive ? '—' : (fupData.nextFollowupDate || existing?.nextFollowupDate || todayStr),
     preferredTime: isInactive ? '' : (fupData.preferredTime || existing?.preferredTime || '12:00'),
+    ...(dealAmtNum > 0 ? { dealAmount: dealAmtNum, advanceAmount: advAmtNum } : {}),
     assignedTo: assignedToName,
     assignedToId: assignedToId,
     assignedToUsername: fupData.assignedToUsername || '',
@@ -1217,6 +1320,7 @@ export const addCustomerFollowup = (fupData, currentUser = null) => {
       leadStatus: leadStatusValue,
       status: isInactive ? 'No FollowUp' : 'Active',
       closingReason: isInactive ? (leadStatusValue === 'Cold' ? 'Cold Lead (Archive)' : leadStatusValue === 'Deal Done' ? 'Deal Done (Won)' : 'Deal Cancelled') : '—',
+      ...(dealAmtNum > 0 ? { dealAmount: dealAmtNum, advanceAmount: advAmtNum } : {}),
       history: updatedHistory
     };
 
@@ -1246,11 +1350,30 @@ export const addCustomerFollowup = (fupData, currentUser = null) => {
       leadStatus: leadStatusValue,
       status: isInactive ? 'No FollowUp' : 'Active',
       closingReason: isInactive ? (leadStatusValue === 'Cold' ? 'Cold Lead (Archive)' : leadStatusValue === 'Deal Done' ? 'Deal Done (Won)' : 'Deal Cancelled') : '—',
+      ...(dealAmtNum > 0 ? { dealAmount: dealAmtNum, advanceAmount: advAmtNum } : {}),
       history: [newHistoryItem]
     };
 
     updatedFollowups = [targetThread, ...currentFollowups];
   }
+
+  // Prepare non-destructive Deal Done -> Ledger payload if closed-won with pricing
+  const dealSyncPayload = (leadStatusValue === 'Deal Done' && dealAmtNum > 0)
+    ? {
+        dealAmount: Number(fupData.dealAmount),
+        advanceAmount: Number(fupData.advanceAmount) || 0,
+        paymentMethod: fupData.paymentMethod || 'UPI / GPay',
+        explicitAmountEdit: fupData._explicitDealAmountsEdited === true,
+        followupDate: fupData.followupDate || todayStr,
+        utrNo: fupData.utrNo || '',
+        histId: newHistoryItem.id,
+        projectName: (targetThread.company && targetThread.company !== 'Enterprise Account')
+          ? `${targetThread.company} Project`
+          : (targetThread.customerName ? `${targetThread.customerName} Project` : 'Project Development'),
+        recordedBy: loggedByName,
+        recordedById: loggedById
+      }
+    : null;
 
   // Persist asynchronously to MongoDB database
   const mongoFupId = targetThread._id || (existing ? existing._id : null);
@@ -1271,14 +1394,172 @@ export const addCustomerFollowup = (fupData, currentUser = null) => {
   _cachedFollowups = updatedFollowups;
 
   // BI-DIRECTIONAL CRUD SYNC: Also upsert Customer in Customers Directory (`sanmora_crm_leads_v1`)
-  syncLeadFromFollowupThread(targetThread, currentUser);
+  const syncedCustomer = syncLeadFromFollowupThread(targetThread, currentUser, dealSyncPayload);
+
+  if (dealSyncPayload) {
+    const resolvedClientId = String(syncedCustomer?._id || syncedCustomer?.id || targetLeadId || '');
+    if (resolvedClientId) {
+      syncDealDoneToLedger(resolvedClientId, dealSyncPayload);
+    }
+  }
 
   return targetThread;
 };
 
 export const saveFollowup = addCustomerFollowup;
 
-export const syncLeadFromFollowupThread = (thread, currentUser = null) => {
+/**
+ * Updates ONLY the latest (most recent) follow-up interaction inside a thread's timeline history,
+ * keeping earlier audit history intact and syncing linked Customer + Khata Ledger records.
+ */
+export const updateCustomerLastFollowup = (fupData, currentUser = null) => {
+  const currentFollowups = getStoredFollowups();
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  const loggedByName = currentUser?.name || currentUser?.username || fupData.createdBy || 'Staff';
+  const loggedById = String(currentUser?.id || currentUser?._id || fupData.createdById || '');
+
+  const targetLeadId = fupData.leadId || fupData.id || '';
+  const rawTargetInq = String(fupData.inquiryNo || '').trim();
+  const isValidTargetInq = rawTargetInq && rawTargetInq !== '#INQ-0000' && rawTargetInq !== 'INQ-0000' && rawTargetInq.toLowerCase() !== '#inq-0000';
+  const mongoTargetId = fupData._id || (fupData.id && !String(fupData.id).startsWith('fup-') ? fupData.id : null);
+  const cleanTargetLeadId = String(targetLeadId).trim();
+  const isValidCleanLeadId = cleanTargetLeadId && !cleanTargetLeadId.startsWith('lead-');
+  const targetPhone = String(fupData.phone || '').replace(/\D/g, '');
+  const cleanTargetCust = String(fupData.customerName || fupData.contactPerson || '').trim().toLowerCase();
+
+  const existingThreadIndex = currentFollowups.findIndex(f => {
+    if (mongoTargetId && (f._id === mongoTargetId || f.id === mongoTargetId)) return true;
+    if (isValidCleanLeadId && (f.leadId === cleanTargetLeadId || f.id === cleanTargetLeadId || f._id === cleanTargetLeadId)) return true;
+    if (targetLeadId && f.leadId === targetLeadId) return true;
+    if (isValidTargetInq && f.inquiryNo && String(f.inquiryNo).trim().toLowerCase() === rawTargetInq.toLowerCase()) {
+      const fCust = String(f.customerName || f.contactPerson || '').trim().toLowerCase();
+      if (!cleanTargetCust || !fCust || cleanTargetCust === fCust) return true;
+    }
+    if (targetPhone && targetPhone.length === 10 && f.phone && String(f.phone).replace(/\D/g, '') === targetPhone) {
+      const fCust = String(f.customerName || f.contactPerson || '').trim().toLowerCase();
+      if (!cleanTargetCust || !fCust || cleanTargetCust === fCust) return true;
+    }
+    if (fupData.id && (f.id === fupData.id || f._id === fupData.id)) return true;
+    return false;
+  });
+
+  if (existingThreadIndex < 0) {
+    return addCustomerFollowup(fupData, currentUser);
+  }
+
+  const existing = currentFollowups[existingThreadIndex];
+  const existingHistory = Array.isArray(existing.history) ? [...existing.history] : [];
+  const targetHistId = String(fupData.editingHistId || '').trim();
+
+  let editIdx = 0;
+  if (targetHistId && targetHistId !== '__LAST__' && existingHistory.length > 0) {
+    const foundIdx = existingHistory.findIndex(
+      (h) => String(h.id || '') === targetHistId || String(h._id || '') === targetHistId
+    );
+    if (foundIdx >= 0) editIdx = foundIdx;
+  }
+
+  const assignedToName = fupData.assignedTo || existing.assignedTo || loggedByName;
+  const assignedToId = fupData.assignedToId || existing.assignedToId || loggedById;
+  const rawLSt = String(fupData.leadStatus || existing.leadStatus || 'Warm').toLowerCase();
+  const leadStatusValue = (rawLSt.includes('done') || rawLSt.includes('won')) ? 'Deal Done' : (fupData.leadStatus || existing.leadStatus || 'Warm');
+  const isInactive = rawLSt.includes('cold') || rawLSt.includes('cancel') || rawLSt.includes('lost') || rawLSt.includes('done') || rawLSt.includes('won') || rawLSt.includes('closed') || fupData.status === 'No FollowUp';
+  const dealAmtNum = Number(fupData.dealAmount) || 0;
+  const advAmtNum = Math.max(0, Number(fupData.advanceAmount) || 0);
+
+  const prevHist = existingHistory[editIdx] || {};
+  const editedHistoryItem = {
+    ...prevHist,
+    id: prevHist.id || `hist-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+    followupDate: fupData.followupDate || prevHist.followupDate || todayStr,
+    followupType: fupData.followupType || prevHist.followupType || 'Telephonic',
+    leadStatus: leadStatusValue,
+    notes: fupData.notes || prevHist.notes || 'Follow-up interaction updated',
+    nextFollowupDate: isInactive ? '—' : (fupData.nextFollowupDate || prevHist.nextFollowupDate || todayStr),
+    preferredTime: isInactive ? '' : (fupData.preferredTime || prevHist.preferredTime || '12:00'),
+    ...(dealAmtNum > 0 ? { dealAmount: dealAmtNum, advanceAmount: advAmtNum } : {}),
+    assignedTo: assignedToName,
+    assignedToId: assignedToId,
+    assignedToUsername: fupData.assignedToUsername || prevHist.assignedToUsername || '',
+    createdBy: prevHist.createdBy || loggedByName,
+    createdById: prevHist.createdById || loggedById,
+    createdAt: prevHist.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  };
+
+  let updatedHistory;
+  if (existingHistory.length > 0) {
+    updatedHistory = existingHistory.map((h, i) => (i === editIdx ? editedHistoryItem : h));
+  } else {
+    updatedHistory = [editedHistoryItem];
+  }
+
+  const targetThread = {
+    ...existing,
+    customerName: fupData.customerName || existing.customerName,
+    phone: fupData.phone || existing.phone,
+    company: (fupData.company && fupData.company !== 'Enterprise Account') ? fupData.company : (existing.company || 'Enterprise Account'),
+    assignedTo: assignedToName,
+    assignedToId: assignedToId,
+    assignedToUsername: fupData.assignedToUsername || existing.assignedToUsername || '',
+    assignedUntilDate: fupData.assignedUntilDate !== undefined ? fupData.assignedUntilDate : (existing.assignedUntilDate || null),
+    followupDate: editedHistoryItem.followupDate,
+    followupType: editedHistoryItem.followupType,
+    nextFollowupDate: editedHistoryItem.nextFollowupDate,
+    preferredTime: editedHistoryItem.preferredTime,
+    notes: editedHistoryItem.notes,
+    leadStatus: leadStatusValue,
+    status: isInactive ? 'No FollowUp' : 'Active',
+    closingReason: isInactive ? (leadStatusValue === 'Cold' ? 'Cold Lead (Archive)' : leadStatusValue === 'Deal Done' ? 'Deal Done (Won)' : 'Deal Cancelled') : '—',
+    ...(dealAmtNum > 0 ? { dealAmount: dealAmtNum, advanceAmount: advAmtNum } : {}),
+    history: updatedHistory
+  };
+
+  const updatedFollowups = currentFollowups.map((f, idx) => idx === existingThreadIndex ? targetThread : f);
+
+  const dealSyncPayload = (leadStatusValue === 'Deal Done' && dealAmtNum > 0)
+    ? {
+        dealAmount: Number(fupData.dealAmount),
+        advanceAmount: Number(fupData.advanceAmount) || 0,
+        paymentMethod: fupData.paymentMethod || 'UPI / GPay',
+        explicitAmountEdit: fupData._explicitDealAmountsEdited === true,
+        followupDate: editedHistoryItem.followupDate,
+        utrNo: fupData.utrNo || '',
+        histId: editedHistoryItem.id,
+        projectName: (targetThread.company && targetThread.company !== 'Enterprise Account')
+          ? `${targetThread.company} Project`
+          : (targetThread.customerName ? `${targetThread.customerName} Project` : 'Project Development'),
+        recordedBy: loggedByName,
+        recordedById: loggedById
+      }
+    : null;
+
+  const mongoFupId = targetThread._id || existing._id;
+  if (mongoFupId && !String(mongoFupId).startsWith('fup-')) {
+    followupService.updateFollowup(mongoFupId, targetThread).then(res => {
+      if (res && res.success) syncCrmStoreWithBackendApi(null, true);
+    }).catch(e => console.warn('[MongoDB Followup Edit Error]:', e.message));
+  }
+
+  if (typeof window !== 'undefined') {
+    safeLocalStorageSet(FOLLOWUPS_KEY, updatedFollowups);
+    notifyStoreUpdated();
+  }
+  _cachedFollowups = updatedFollowups;
+
+  const syncedCustomer = syncLeadFromFollowupThread(targetThread, currentUser, dealSyncPayload);
+  if (dealSyncPayload) {
+    const resolvedClientId = String(syncedCustomer?._id || syncedCustomer?.id || targetLeadId || '');
+    if (resolvedClientId) {
+      syncDealDoneToLedger(resolvedClientId, dealSyncPayload);
+    }
+  }
+
+  return targetThread;
+};
+
+export const syncLeadFromFollowupThread = (thread, currentUser = null, pendingDealSync = null) => {
   const currentLeads = getStoredLeads();
   const rawThreadInq = String(thread.inquiryNo || '').trim();
   const isValidThreadInq = rawThreadInq && rawThreadInq !== '#INQ-0000' && rawThreadInq !== 'INQ-0000' && rawThreadInq.toLowerCase() !== '#inq-0000';
@@ -1313,6 +1594,8 @@ export const syncLeadFromFollowupThread = (thread, currentUser = null) => {
   }
 
   const existing = existingLeadIndex >= 0 ? currentLeads[existingLeadIndex] : null;
+  const dealAmtNum = Number(thread.dealAmount) || 0;
+  const advAmtNum = Math.max(0, Number(thread.advanceAmount) || 0);
 
   const updatedLeadData = {
     ...(existing || {}),
@@ -1334,12 +1617,20 @@ export const syncLeadFromFollowupThread = (thread, currentUser = null) => {
     followupType: thread.followupType,
     followupNotes: thread.notes || existing?.followupNotes || '',
     leadStatus: thread.leadStatus || mappedStatus,
-    status: mappedStatus
+    status: mappedStatus,
+    ...(dealAmtNum > 0 ? {
+      leadValue: Number(existing?.leadValue) > 0 ? Number(existing.leadValue) : dealAmtNum,
+      dealAmount: Number(existing?.dealAmount) > 0 ? Number(existing.dealAmount) : dealAmtNum,
+      advanceAmount: advAmtNum
+    } : {})
   };
 
   let updatedLeads;
+  let resolvedCustomerRecord = updatedLeadData;
+
   if (existingLeadIndex >= 0) {
     const targetCustomer = { ...existing, ...updatedLeadData };
+    resolvedCustomerRecord = targetCustomer;
     updatedLeads = currentLeads.map((l, idx) => idx === existingLeadIndex ? targetCustomer : l);
 
     const mongoId = targetCustomer._id || targetCustomer.id;
@@ -1351,13 +1642,27 @@ export const syncLeadFromFollowupThread = (thread, currentUser = null) => {
   } else {
     // Only create a new customer if this is a real customer with a valid name
     if (!thread.customerName || thread.customerName === 'Unnamed Customer' || thread.customerName === 'Unnamed Lead') {
-      return;
+      return null;
     }
     const newCust = { ...updatedLeadData, createdAt: new Date().toISOString() };
+    resolvedCustomerRecord = newCust;
     updatedLeads = [newCust, ...currentLeads];
 
     customerService.createCustomer(newCust).then(res => {
-      if (res && res.success) syncCrmStoreWithBackendApi(null, true);
+      if (res && res.success) {
+        const realMongoId = String(res.data?._id || res.data?.id || '');
+        if (pendingDealSync && realMongoId) {
+          // Promote temporary local ledger entry to authoritative MongoDB Customer _id
+          const store = getStoredLedgerAccounts();
+          if (newCust.id && newCust.id !== realMongoId && store[newCust.id]) {
+            delete store[newCust.id];
+            safeLocalStorageSet(LEDGER_KEY, store);
+            _cachedLedgerAccounts = store;
+          }
+          syncDealDoneToLedger(realMongoId, pendingDealSync);
+        }
+        syncCrmStoreWithBackendApi(null, true);
+      }
     }).catch(e => console.warn('[MongoDB Customer Create Sync Error]:', e.message));
   }
 
@@ -1366,6 +1671,7 @@ export const syncLeadFromFollowupThread = (thread, currentUser = null) => {
     notifyStoreUpdated();
   }
   _cachedLeads = updatedLeads;
+  return resolvedCustomerRecord;
 };
 
 export const updateFollowupStatus = (fupId, newStatus, reason = '—') => {
@@ -1400,6 +1706,10 @@ export const updateFollowupStatus = (fupId, newStatus, reason = '—') => {
 export const deleteFollowup = (fupId) => {
   const current = getStoredFollowups();
   const targetThread = current.find(f => f.id === fupId || f._id === fupId || f.leadId === fupId);
+  if (targetThread && isDealDoneProtectedRecord(targetThread)) {
+    console.warn('[Protected Deal]: Deletion blocked for Deal Done follow-up:', targetThread.customerName || fupId);
+    return current;
+  }
   const updated = current.filter((f) => f.id !== fupId && f._id !== fupId && f.leadId !== fupId);
 
   const mongoId = targetThread?._id || targetThread?.id || fupId;
@@ -1414,10 +1724,12 @@ export const deleteFollowup = (fupId) => {
   }
   _cachedFollowups = updated;
 
-  // ALSO sync delete in Customer Directory if deleting from follow-up side
+  // ALSO sync delete in Customer Directory if deleting from follow-up side (never remove Deal Done leads)
   if (targetThread && targetThread.leadId) {
     const currentLeads = getStoredLeads();
-    const updatedLeads = currentLeads.filter(l => l.id !== targetThread.leadId && l.inquiryNo !== targetThread.inquiryNo);
+    const updatedLeads = currentLeads.filter(
+      l => isDealDoneProtectedRecord(l) || (l.id !== targetThread.leadId && l.inquiryNo !== targetThread.inquiryNo)
+    );
     if (typeof window !== 'undefined') {
       safeLocalStorageSet(LEADS_KEY, updatedLeads);
       _cachedLeads = updatedLeads;
@@ -1432,16 +1744,20 @@ export const deleteFollowup = (fupId) => {
 };
 
 export const deleteAllFollowups = () => {
+  const protectedFollowups = getStoredFollowups().filter(f => isDealDoneProtectedRecord(f));
+  const protectedLeads = getStoredLeads().filter(l => isDealDoneProtectedRecord(l));
   if (typeof window !== 'undefined') {
-    safeLocalStorageSet(FOLLOWUPS_KEY, []);
-    safeLocalStorageSet(LEADS_KEY, []);
-    safeLocalStorageSet(PURGE_KEY, 'true');
+    safeLocalStorageSet(FOLLOWUPS_KEY, protectedFollowups);
+    safeLocalStorageSet(LEADS_KEY, protectedLeads);
+    if (protectedFollowups.length === 0 && protectedLeads.length === 0) {
+      safeLocalStorageSet(PURGE_KEY, 'true');
+    }
     notifyStoreUpdated();
   }
-  _cachedFollowups = [];
-  _cachedLeads = [];
+  _cachedFollowups = protectedFollowups;
+  _cachedLeads = protectedLeads;
   _lastSyncTimestamp = 0;
-  return [];
+  return protectedFollowups;
 };
 
 export const deleteFollowupThreadByLeadId = (leadId, inquiryNo = '', phone = '', customerName = '') => {
@@ -1451,6 +1767,7 @@ export const deleteFollowupThreadByLeadId = (leadId, inquiryNo = '', phone = '',
   const cleanLeadId = String(leadId || '').trim();
 
   const targets = current.filter(f => {
+    if (isDealDoneProtectedRecord(f)) return false;
     if (cleanLeadId && (f.leadId === cleanLeadId || f.id === cleanLeadId || f._id === cleanLeadId || f.id === `fup-${cleanLeadId}`)) return true;
     if (isValidInq && f.inquiryNo && String(f.inquiryNo).trim().toLowerCase() === rawInq.toLowerCase()) return true;
     return false;
@@ -2012,6 +2329,199 @@ export const getStoredLedgerAccounts = () => {
   }
 };
 
+export const getClientLedgerSummary = (targetOrId) => {
+  if (typeof window === 'undefined' || !targetOrId) {
+    return { exists: false, clientId: '', agreedProjectCost: 0, totalPaid: 0, remainingDues: 0, instalmentsCount: 0, latestPaymentMethod: 'UPI / GPay' };
+  }
+
+  const leads = getStoredLeads();
+  const store = getStoredLedgerAccounts();
+
+  let resolvedClientId = '';
+  let matchedLead = null;
+
+  if (typeof targetOrId === 'string') {
+    resolvedClientId = targetOrId;
+    matchedLead = leads.find((l) => String(l._id || l.id) === targetOrId || String(l.id) === targetOrId) || null;
+  } else {
+    const rawLeadId = String(targetOrId.leadId || '').trim();
+    const rawId = String(targetOrId._id || targetOrId.id || '').trim();
+    const rawInq = String(targetOrId.inquiryNo || '').trim();
+    const isValidInq = rawInq && rawInq !== '#INQ-0000' && rawInq !== 'INQ-0000' && rawInq.toLowerCase() !== '#inq-0000';
+    const cleanPhone = String(targetOrId.phone || targetOrId.primaryContact || '').replace(/\D/g, '');
+    const cleanName = String(targetOrId.customerName || targetOrId.contactPerson || targetOrId.name || '').trim().toLowerCase();
+
+    matchedLead = leads.find((l) => {
+      const lIds = [String(l._id || ''), String(l.id || '')].filter(Boolean);
+      if (rawLeadId && lIds.includes(rawLeadId)) return true;
+      if (rawId && lIds.includes(rawId)) return true;
+      if (isValidInq && l.inquiryNo && String(l.inquiryNo).trim().toLowerCase() === rawInq.toLowerCase()) {
+        const lName = String(l.customerName || l.contactPerson || l.name || '').trim().toLowerCase();
+        if (!cleanName || !lName || cleanName === lName) return true;
+      }
+      if (cleanPhone && cleanPhone.length === 10 && l.phone && String(l.phone).replace(/\D/g, '') === cleanPhone) {
+        const lName = String(l.customerName || l.contactPerson || l.name || '').trim().toLowerCase();
+        if (!cleanName || !lName || cleanName === lName) return true;
+      }
+      return false;
+    }) || null;
+
+    resolvedClientId = String(matchedLead?._id || matchedLead?.id || rawLeadId || rawId || '');
+  }
+
+  const candidateKeys = [
+    resolvedClientId,
+    String(matchedLead?.id || ''),
+    String(matchedLead?._id || ''),
+    typeof targetOrId === 'object' ? String(targetOrId?.leadId || '') : '',
+    typeof targetOrId === 'object' ? String(targetOrId?.id || '') : ''
+  ].filter(Boolean);
+
+  let ledgerAcc = null;
+  let matchedKey = resolvedClientId;
+  for (const key of candidateKeys) {
+    if (store[key]) {
+      ledgerAcc = store[key];
+      matchedKey = key;
+      break;
+    }
+  }
+
+  if (!ledgerAcc) {
+    return {
+      exists: false,
+      clientId: resolvedClientId,
+      agreedProjectCost: 0,
+      totalPaid: 0,
+      remainingDues: 0,
+      instalmentsCount: 0,
+      latestPaymentMethod: 'UPI / GPay'
+    };
+  }
+
+  const calc = calculateRunningBalanceEntries(ledgerAcc.agreedProjectCost || 0, ledgerAcc.instalments || []);
+  const instalmentsArr = Array.isArray(ledgerAcc.instalments) ? ledgerAcc.instalments : [];
+
+  return {
+    exists: true,
+    clientId: matchedKey,
+    agreedProjectCost: calc.totalAgreed,
+    totalPaid: calc.totalClearedPaid,
+    remainingDues: calc.remainingDues,
+    instalmentsCount: instalmentsArr.length,
+    latestPaymentMethod: instalmentsArr[0]?.paymentMethod || 'UPI / GPay'
+  };
+};
+
+/**
+ * Bi-directional Khata -> Customer & Follow-Up sync:
+ * When payments or Agreed Project Cost are edited/deleted inside Khata Ledger,
+ * reflect updated dealAmount / leadValue / advanceAmount back onto Customer & Followup records.
+ */
+const syncLedgerAmountsToLeadAndFollowup = (clientId, ledgerAccount) => {
+  if (typeof window === 'undefined' || !clientId || !ledgerAccount) return;
+
+  const calc = calculateRunningBalanceEntries(ledgerAccount.agreedProjectCost || 0, ledgerAccount.instalments || []);
+  const syncedDealAmt = calc.totalAgreed;
+  const syncedPaidAmt = calc.totalClearedPaid;
+  const cleanCid = String(clientId).trim();
+
+  // 1. Update matching Customer in Customers Directory
+  const currentLeads = getStoredLeads();
+  let matchedCustomer = null;
+  const updatedLeads = currentLeads.map((l) => {
+    const lId = String(l.id || '');
+    const lMongoId = String(l._id || '');
+    if (lId === cleanCid || lMongoId === cleanCid) {
+      matchedCustomer = {
+        ...l,
+        leadValue: syncedDealAmt,
+        dealAmount: syncedDealAmt,
+        advanceAmount: syncedPaidAmt
+      };
+      return matchedCustomer;
+    }
+    return l;
+  });
+
+  if (matchedCustomer) {
+    safeLocalStorageSet(LEADS_KEY, updatedLeads);
+    _cachedLeads = updatedLeads;
+
+    const mongoCustId = matchedCustomer._id || matchedCustomer.id;
+    if (mongoCustId && !String(mongoCustId).startsWith('lead-')) {
+      customerService.updateCustomer(mongoCustId, {
+        leadValue: syncedDealAmt,
+        dealAmount: syncedDealAmt,
+        advanceAmount: syncedPaidAmt
+      }).catch((e) => console.warn('[MongoDB Khata->Customer Sync Warning]:', e.message));
+    }
+  }
+
+  // 2. Update matching Followup thread in Followups Store
+  const currentFollowups = getStoredFollowups();
+  const matchedInq = String(matchedCustomer?.inquiryNo || '').trim().toLowerCase();
+  const isValidInq = matchedInq && matchedInq !== '#inq-0000' && matchedInq !== 'inq-0000';
+  const matchedPhone = String(matchedCustomer?.phone || '').replace(/\D/g, '');
+  const matchedName = String(matchedCustomer?.customerName || matchedCustomer?.contactPerson || '').trim().toLowerCase();
+
+  let matchedThread = null;
+  const updatedFollowups = currentFollowups.map((f) => {
+    const fLeadId = String(f.leadId || '');
+    const fInq = String(f.inquiryNo || '').trim().toLowerCase();
+    const fPhone = String(f.phone || '').replace(/\D/g, '');
+    const fName = String(f.customerName || '').trim().toLowerCase();
+
+    const isMatch =
+      fLeadId === cleanCid ||
+      fLeadId === `lead-${cleanCid}` ||
+      (isValidInq && fInq === matchedInq) ||
+      (matchedPhone.length === 10 && fPhone === matchedPhone && (!matchedName || !fName || matchedName === fName));
+
+    if (isMatch) {
+      let updatedHistory = Array.isArray(f.history) ? [...f.history] : [];
+      if (updatedHistory.length > 0) {
+        const wonIdx = updatedHistory.findIndex((h) => {
+          const st = String(h?.leadStatus || f.leadStatus || '').toLowerCase();
+          return st.includes('done') || st.includes('won');
+        });
+        if (wonIdx >= 0) {
+          updatedHistory[wonIdx] = {
+            ...updatedHistory[wonIdx],
+            dealAmount: syncedDealAmt,
+            advanceAmount: syncedPaidAmt
+          };
+        }
+      }
+
+      matchedThread = {
+        ...f,
+        dealAmount: syncedDealAmt,
+        advanceAmount: syncedPaidAmt,
+        history: updatedHistory
+      };
+      return matchedThread;
+    }
+    return f;
+  });
+
+  if (matchedThread) {
+    safeLocalStorageSet(FOLLOWUPS_KEY, updatedFollowups);
+    _cachedFollowups = updatedFollowups;
+
+    const mongoFupId = matchedThread._id || matchedThread.id;
+    if (mongoFupId && !String(mongoFupId).startsWith('fup-')) {
+      followupService.updateFollowup(mongoFupId, {
+        dealAmount: syncedDealAmt,
+        advanceAmount: syncedPaidAmt,
+        ...(Array.isArray(matchedThread.history) && matchedThread.history.length > 0
+          ? { history: matchedThread.history }
+          : {})
+      }).catch((e) => console.warn('[MongoDB Khata->Followup Sync Warning]:', e.message));
+    }
+  }
+};
+
 export const saveLedgerAccount = (clientId, accountData) => {
   if (typeof window === 'undefined' || !clientId) return null;
   const store = getStoredLedgerAccounts();
@@ -2029,10 +2539,128 @@ export const saveLedgerAccount = (clientId, accountData) => {
   _cachedLedgerAccounts = store;
   _lastSyncTimestamp = 0;
 
+  // Keep linked Customer & Follow-Up Deal/Advance amounts synchronized with Khata
+  syncLedgerAmountsToLeadAndFollowup(clientId, updatedAccount);
+
   // Persist asynchronously to MongoDB backend
   if (clientId && !String(clientId).startsWith('lead-')) {
-    ledgerService.saveLedgerAccount(clientId, updatedAccount).catch(e => {
+    ledgerService.saveLedgerAccount(clientId, updatedAccount).then(res => {
+      if (res && res.success && res.data) {
+        const latestStore = getStoredLedgerAccounts();
+        latestStore[clientId] = { ...latestStore[clientId], ...res.data, id: String(res.data._id || clientId) };
+        safeLocalStorageSet(LEDGER_KEY, latestStore);
+        _cachedLedgerAccounts = latestStore;
+        notifyStoreUpdated();
+      }
+    }).catch(e => {
       console.warn('[MongoDB Ledger Save Warning]:', e.message);
+    });
+  }
+
+  notifyStoreUpdated();
+  return updatedAccount;
+};
+
+/**
+ * Non-destructively syncs Deal Done (Won) pricing & optional advance payment into Customer Ledger.
+ * Preserves multi-part Khata instalments and syncs single-part/initial edits safely.
+ */
+export const syncDealDoneToLedger = (clientId, dealData = {}) => {
+  if (typeof window === 'undefined' || !clientId) return null;
+  const dealAmount = Number(dealData.dealAmount) || 0;
+  const advanceAmount = Math.min(dealAmount > 0 ? dealAmount : Infinity, Math.max(0, Number(dealData.advanceAmount) || 0));
+  if (dealAmount <= 0 && advanceAmount <= 0) return null;
+
+  const todayStr = new Date().toISOString().split('T')[0];
+  const store = getStoredLedgerAccounts();
+  const existing = store[clientId] || null;
+  const existingInstalments = Array.isArray(existing?.instalments) ? [...existing.instalments] : [];
+  const syncIso = new Date().toISOString();
+
+  const existingCost = Number(existing?.agreedProjectCost) || 0;
+  const allowCostUpdate = dealData.explicitAmountEdit === true && dealAmount > 0;
+  const nextAgreedCost = allowCostUpdate ? dealAmount : (existingCost > 0 ? existingCost : dealAmount);
+
+  const existingCalc = calculateRunningBalanceEntries(existingCost, existingInstalments);
+  const advanceDiffersFromExisting = advanceAmount !== existingCalc.totalClearedPaid;
+  const canReplaceSingleAdvance = Boolean(existing && existingInstalments.length === 1 && dealData.explicitAmountEdit === true && advanceDiffersFromExisting);
+  const shouldSkipInstalmentAppend = Boolean(existing && (existingInstalments.length > 1 || (existingInstalments.length === 1 && !advanceDiffersFromExisting)));
+
+  const advanceInstalment = (advanceAmount > 0 || canReplaceSingleAdvance)
+    ? {
+        id: (canReplaceSingleAdvance && existingInstalments[0]?.id)
+          ? existingInstalments[0].id
+          : `inst-adv-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        title: (canReplaceSingleAdvance && existingInstalments[0]?.title)
+          ? existingInstalments[0].title
+          : 'Advance Payment (Deal Won)',
+        amount: advanceAmount,
+        date: (canReplaceSingleAdvance && existingInstalments[0]?.date) ? existingInstalments[0].date : (dealData.followupDate || todayStr),
+        paymentMethod: dealData.paymentMethod || existingInstalments[0]?.paymentMethod || 'UPI / GPay',
+        utrNo: dealData.utrNo || existingInstalments[0]?.utrNo || '',
+        deductionNotes: (canReplaceSingleAdvance && existingInstalments[0]?.deductionNotes) ? existingInstalments[0].deductionNotes : 'Advance recorded on Deal Done',
+        sourceHistId: dealData.histId || existingInstalments[0]?.sourceHistId || '',
+        recordedBy: dealData.recordedBy || '',
+        recordedById: dealData.recordedById || '',
+        status: 'Record Payment'
+      }
+    : null;
+
+  let nextInstalments = existingInstalments;
+  if (canReplaceSingleAdvance) {
+    nextInstalments = advanceAmount > 0
+      ? [{ ...existingInstalments[0], ...advanceInstalment }]
+      : [];
+  } else if (advanceInstalment && advanceAmount > 0 && !shouldSkipInstalmentAppend) {
+    const alreadyHasAdv = existingInstalments.some((i) =>
+      (advanceInstalment.sourceHistId && i.sourceHistId === advanceInstalment.sourceHistId) ||
+      (advanceInstalment.id && i.id === advanceInstalment.id)
+    );
+    if (!alreadyHasAdv) {
+      nextInstalments = [...existingInstalments, advanceInstalment];
+    }
+  }
+
+  const nextProjectName = (existing?.projectName && existing.projectName !== 'Project Development')
+    ? existing.projectName
+    : (dealData.projectName || existing?.projectName || 'Project Development');
+
+  const updatedAccount = {
+    ...(existing || {}),
+    clientId,
+    projectName: nextProjectName,
+    agreedProjectCost: nextAgreedCost,
+    contractDate: existing?.contractDate || dealData.followupDate || todayStr,
+    lastDealSyncedAt: existing?.lastDealSyncedAt || syncIso,
+    instalments: nextInstalments,
+    updatedAt: syncIso
+  };
+
+  store[clientId] = updatedAccount;
+  safeLocalStorageSet(LEDGER_KEY, store);
+  _cachedLedgerAccounts = store;
+  _lastSyncTimestamp = 0;
+
+  syncLedgerAmountsToLeadAndFollowup(clientId, updatedAccount);
+
+  if (clientId && !String(clientId).startsWith('lead-')) {
+    ledgerService.saveLedgerAccount(clientId, {
+      ...updatedAccount,
+      _syncDealMode: true,
+      _allowCostUpdate: allowCostUpdate,
+      _replaceSingleAdvance: canReplaceSingleAdvance,
+      _skipInstalmentAppend: shouldSkipInstalmentAppend,
+      advanceInstalment
+    }).then(res => {
+      if (res && res.success && res.data) {
+        const latestStore = getStoredLedgerAccounts();
+        latestStore[clientId] = { ...latestStore[clientId], ...res.data, id: String(res.data._id || clientId) };
+        safeLocalStorageSet(LEDGER_KEY, latestStore);
+        _cachedLedgerAccounts = latestStore;
+        notifyStoreUpdated();
+      }
+    }).catch(e => {
+      console.warn('[MongoDB Deal Ledger Sync Warning]:', e.message);
     });
   }
 
@@ -2046,15 +2674,28 @@ export const deleteLedgerTransaction = (clientId, txId) => {
   const existing = store[clientId];
   if (!existing || !Array.isArray(existing.instalments)) return null;
 
-  existing.instalments = existing.instalments.filter((inst) => inst.id !== txId);
+  existing.instalments = existing.instalments.filter((inst) => inst.id !== txId && inst._id !== txId);
+  existing.updatedAt = new Date().toISOString();
   store[clientId] = existing;
   safeLocalStorageSet(LEDGER_KEY, store);
   _cachedLedgerAccounts = store;
   _lastSyncTimestamp = 0;
 
+  // Keep linked Customer & Follow-Up Paid/Advance amount updated when deleting from Khata
+  syncLedgerAmountsToLeadAndFollowup(clientId, existing);
+
   // Persist asynchronously to MongoDB backend
   if (clientId && !String(clientId).startsWith('lead-')) {
-    ledgerService.deleteInstalment(clientId, txId).catch(e => {
+    ledgerService.deleteInstalment(clientId, txId).then(res => {
+      if (res && res.success && res.data) {
+        const latestStore = getStoredLedgerAccounts();
+        latestStore[clientId] = { ...latestStore[clientId], ...res.data, id: String(res.data._id || clientId) };
+        safeLocalStorageSet(LEDGER_KEY, latestStore);
+        _cachedLedgerAccounts = latestStore;
+        syncLedgerAmountsToLeadAndFollowup(clientId, latestStore[clientId]);
+        notifyStoreUpdated();
+      }
+    }).catch(e => {
       console.warn('[MongoDB Ledger Delete Warning]:', e.message);
     });
   }

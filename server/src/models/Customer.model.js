@@ -77,6 +77,18 @@ const customerSchema = new mongoose.Schema(
       type: String,
       default: 'Active'
     },
+    leadValue: {
+      type: Number,
+      default: 0
+    },
+    dealAmount: {
+      type: Number,
+      default: 0
+    },
+    advanceAmount: {
+      type: Number,
+      default: 0
+    },
     assignedTo: {
       type: String,
       default: 'Staff'

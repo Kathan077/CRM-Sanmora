@@ -593,16 +593,65 @@
 
 .lcm-input-wrap .swo-wrap {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.lcm-input-wrap .swo-wrap.swo-custom-mode {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lcm-input-wrap .swo-custom-input,
+.lcm-input-wrap .swo-custom-input.lcm-select,
+.lcm-input-wrap .swo-custom-input.lcm-select-has-badge {
+  flex: 1 1 0% !important;
+  width: auto !important;
+  min-width: 0 !important;
+  height: 43px;
+  padding: 10px 14px 10px 56px !important;
+  background: #FFFFFF !important;
+  background-image: none !important;
+  border: 1.5px solid #2563EB !important;
+  border-radius: var(--radius-input) !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14) !important;
+  font-size: 0.88rem !important;
+  font-weight: 600 !important;
+  font-family: var(--font-ui) !important;
+  color: var(--clr-text-main) !important;
+  cursor: text !important;
+  text-overflow: ellipsis;
+  box-sizing: border-box !important;
+}
+
+.lcm-input-wrap .swo-btn-back {
+  height: 43px;
+  padding: 0 12px;
+  flex-shrink: 0;
+  border-radius: var(--radius-input);
+}
+
+.lcm-grid-3 .lcm-input-wrap .swo-custom-input.lcm-select-has-badge {
+  padding: 10px 10px 10px 50px !important;
+}
+
+.lcm-grid-3 .lcm-input-wrap .swo-btn-back {
+  padding: 0 9px;
+  font-size: 11.5px;
 }
 
 .lcm-ico-badge {
   position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 44px;
-  border-top-left-radius: var(--radius-input);
-  border-bottom-left-radius: var(--radius-input);
+  left: 1.5px;
+  top: 1.5px;
+  bottom: 1.5px;
+  width: 42.5px;
+  border-top-left-radius: calc(var(--radius-input) - 1.5px);
+  border-bottom-left-radius: calc(var(--radius-input) - 1.5px);
   background: #EFF6FF;
   border-right: 1.5px solid #BFDBFE;
   color: #2563EB;
@@ -612,6 +661,12 @@
   pointer-events: none;
   transition: background var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease;
   z-index: 2;
+}
+
+.lcm-input-wrap:focus-within .lcm-ico-badge {
+  background: #DBEAFE;
+  color: #1D4ED8;
+  border-right-color: #93C5FD;
 }
 
 .lcm-ico-badge svg {
@@ -1248,6 +1303,24 @@
   background: rgba(30, 41, 59, 0.9) !important;
   border-right-color: rgba(255, 255, 255, 0.12) !important;
   color: #A78BFA !important;
+}
+
+[data-theme='dark'] .lcm-input-wrap:focus-within .lcm-ico-badge,
+.dark .lcm-input-wrap:focus-within .lcm-ico-badge {
+  background: rgba(51, 65, 85, 0.95) !important;
+  border-right-color: rgba(167, 139, 250, 0.35) !important;
+  color: #C4B5FD !important;
+}
+
+[data-theme='dark'] .lcm-input-wrap .swo-custom-input,
+.dark .lcm-input-wrap .swo-custom-input,
+[data-theme='dark'] .lcm-input-wrap .swo-custom-input.lcm-select,
+.dark .lcm-input-wrap .swo-custom-input.lcm-select {
+  background: #0F172A !important;
+  border-color: #A78BFA !important;
+  color: #F8FAFC !important;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.2) !important;
+  background-image: none !important;
 }
 
 [data-theme='dark'] .lcm-input,

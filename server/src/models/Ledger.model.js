@@ -8,6 +8,8 @@ const instalmentSchema = new mongoose.Schema(
     date: { type: String, default: '' },
     paymentMethod: { type: String, default: 'UPI / GPay' },
     utrNo: { type: String, default: '' },
+    deductionNotes: { type: String, default: '' },
+    sourceHistId: { type: String, default: '' },
     status: { type: String, default: 'Record Payment' },
     recordedBy: { type: String, default: '' },
     recordedById: { type: String, default: '' },
@@ -33,6 +35,10 @@ const ledgerSchema = new mongoose.Schema(
       default: 0
     },
     contractDate: {
+      type: String,
+      default: ''
+    },
+    lastDealSyncedAt: {
       type: String,
       default: ''
     },

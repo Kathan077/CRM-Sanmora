@@ -70,6 +70,7 @@
   --sidebar-width: 245px;
   --header-height: 70px;
   --announcement-height: 0px;
+  --content-gutter: 10px;
 }
 
 /* --- GOD-LEVEL ULTRA-DARK OBSIDIAN THEME TOKENS --- */
@@ -228,17 +229,18 @@ select option {
 
 
 
-/* Dynamic main content spacing */
+/* Dynamic main content spacing — exact equal gutter on all sides */
 .crm-main-content {
   margin-left: var(--sidebar-width);
-  margin-top: calc(var(--header-height, 70px) + var(--announcement-height, 0px) + 6px);
-  padding: 18px 22px;
+  margin-top: calc(var(--header-height, 70px) + var(--announcement-height, 0px));
+  padding: var(--content-gutter, 10px);
   width: calc(100% - var(--sidebar-width));
   min-height: calc(100vh - var(--header-height, 70px) - var(--announcement-height, 0px));
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
+  box-sizing: border-box;
   transition: margin-top 0.35s cubic-bezier(0.16, 1, 0.3, 1), margin-left 0.35s cubic-bezier(0.16, 1, 0.3, 1), width 0.35s cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
   z-index: 1;
@@ -253,10 +255,10 @@ select option {
   .crm-main-content,
   .crm-main-content.collapsed {
     margin-left: 0 !important;
-    margin-top: calc(58px + var(--announcement-height, 0px) + 6px) !important;
+    margin-top: calc(58px + var(--announcement-height, 0px)) !important;
     width: 100% !important;
     max-width: 100vw !important;
-    padding: 12px 10px 72px !important;
+    padding: var(--content-gutter, 10px) !important;
     box-sizing: border-box !important;
   }
 }
@@ -264,7 +266,7 @@ select option {
 @media (max-width: 640px) {
   .crm-main-content,
   .crm-main-content.collapsed {
-    padding: 10px 8px 80px !important;
+    padding: var(--content-gutter, 10px) !important;
     gap: 12px !important;
   }
 }

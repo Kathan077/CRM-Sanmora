@@ -2,11 +2,15 @@ const mongoose = require('mongoose');
 
 const followupHistorySchema = new mongoose.Schema(
   {
+    id: { type: String, default: '' },
     followupDate: { type: String, default: '' },
     followupType: { type: String, default: 'Telephonic' },
+    leadStatus: { type: String, default: '' },
     notes: { type: String, default: '' },
     nextFollowupDate: { type: String, default: '' },
     preferredTime: { type: String, default: '' },
+    dealAmount: { type: Number, default: 0 },
+    advanceAmount: { type: Number, default: 0 },
     assignedTo: { type: String, default: '' },
     assignedToId: { type: String, default: '' },
     createdBy: { type: String, default: '' },
@@ -102,6 +106,14 @@ const followupSchema = new mongoose.Schema(
     status: {
       type: String,
       default: 'Active'
+    },
+    dealAmount: {
+      type: Number,
+      default: 0
+    },
+    advanceAmount: {
+      type: Number,
+      default: 0
     },
     closingReason: {
       type: String,

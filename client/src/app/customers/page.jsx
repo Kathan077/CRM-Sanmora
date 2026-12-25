@@ -9,9 +9,9 @@ const ManageFollowUpModal = dynamic(() => import('../../components/customers/Man
 const TransferLeadModal = dynamic(() => import('../../components/customers/TransferLeadModal'), { ssr: false });
 import { useAuth } from '../../context/AuthContext';
 import { userService } from '../../services/user.service';
-import { getStoredLeads, getStoredFollowups, saveLead, updateLead, deleteLead, transferLead, bulkTransferLeads, filterByRole, getSubordinateUsers, isAdminUser, syncCrmStoreWithBackendApi, formatDateDMY } from '../../utils/crmStore';
+import { getStoredLeads, getStoredFollowups, getStoredLedgerAccounts, isDealDoneRecord, saveLead, updateLead, deleteLead, transferLead, bulkTransferLeads, filterByRole, getSubordinateUsers, isAdminUser, syncCrmStoreWithBackendApi, formatDateDMY } from '../../utils/crmStore';
 import {
-  Users, User, Plus, Search, Mail, Phone, Building2, Trash2, Edit,
+  Users, User, Plus, Search, Mail, Phone, Building2, Trash2, Edit, Lock,
   CheckCircle, CheckCircle2, Sparkles, Filter, RefreshCw, X, Hash, MapPin,
   TrendingUp, Flame, Snowflake, Target, ChevronRight, UserCheck, ChevronDown, Check,
   ShieldCheck, LayoutGrid, List, Globe, ExternalLink,
@@ -80,7 +80,7 @@ function CustomEmployeeFilterDropdown({
     };
   }, []);
 
-  let selectedLabel = `All Employees (${customers.length})`;
+  let selectedLabel = `All Employees (Lead ${customers.length})`;
   if (selectedEmpFilter !== 'all') {
     const foundEmp = allowedEmployees.find(emp => String(emp._id || emp.id) === String(selectedEmpFilter));
     if (foundEmp) {
@@ -127,7 +127,7 @@ function CustomEmployeeFilterDropdown({
                 </div>
                 <span className="cp-emp-name">All Employees</span>
               </div>
-              <span className="cp-emp-badge">{customers.length}</span>
+              <span className="cp-emp-badge">Lead {customers.length}</span>
             </div>
 
             {allowedEmployees.map((emp) => {
@@ -181,6 +181,7 @@ const CustomerCard = React.memo(function CustomerCard({
   canEdit,
   canDelete,
   canTransfer,
+  isProtectedDeal,
   isSelected,
   onFlip,
   onToggleNote,
@@ -302,14 +303,25 @@ const CustomerCard = React.memo(function CustomerCard({
               </button>
             )}
             {canDelete && (
-              <button
-                onClick={() => onDelete(c.id, displayName)}
-                className="cp-card-btn cp-card-del"
-                type="button"
-                title="Delete Customer"
-              >
-                <Trash2 size={14} />
-              </button>
+              isProtectedDeal ? (
+                <button
+                  className="cp-card-btn cp-card-del-locked"
+                  type="button"
+                  disabled
+                  title="Locked: Deal Done records cannot be deleted"
+                >
+                  <Lock size={14} />
+                </button>
+              ) : (
+                <button
+                  onClick={() => onDelete(c.id, displayName)}
+                  className="cp-card-btn cp-card-del"
+                  type="button"
+                  title="Delete Customer"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )
             )}
           </div>
         </div>
@@ -427,6 +439,7 @@ const CustomerCard = React.memo(function CustomerCard({
     prevProps.canEdit === nextProps.canEdit &&
     prevProps.canDelete === nextProps.canDelete &&
     prevProps.canTransfer === nextProps.canTransfer &&
+    prevProps.isProtectedDeal === nextProps.isProtectedDeal &&
     prevProps.isSelected === nextProps.isSelected
   );
 });
@@ -439,6 +452,7 @@ const CustomerTableRow = React.memo(function CustomerTableRow({
   canEdit,
   canDelete,
   canTransfer,
+  isProtectedDeal,
   isSelected,
   onEdit,
   onDelete,
@@ -543,14 +557,25 @@ const CustomerTableRow = React.memo(function CustomerTableRow({
             </button>
           )}
           {canDelete && (
-            <button
-              onClick={() => onDelete(c.id, displayName)}
-              className="cp-act-btn cp-del-btn"
-              title="Delete Customer Profile"
-              type="button"
-            >
-              <Trash2 size={15} />
-            </button>
+            isProtectedDeal ? (
+              <button
+                className="cp-act-btn cp-del-locked"
+                title="Locked: Deal Done records cannot be deleted"
+                type="button"
+                disabled
+              >
+                <Lock size={14} />
+              </button>
+            ) : (
+              <button
+                onClick={() => onDelete(c.id, displayName)}
+                className="cp-act-btn cp-del-btn"
+                title="Delete Customer Profile"
+                type="button"
+              >
+                <Trash2 size={15} />
+              </button>
+            )
           )}
         </div>
       </td>
@@ -562,6 +587,7 @@ const CustomerTableRow = React.memo(function CustomerTableRow({
     prevProps.canEdit === nextProps.canEdit &&
     prevProps.canDelete === nextProps.canDelete &&
     prevProps.canTransfer === nextProps.canTransfer &&
+    prevProps.isProtectedDeal === nextProps.isProtectedDeal &&
     prevProps.isSelected === nextProps.isSelected
   );
 });
@@ -682,6 +708,30 @@ export default function CustomersPage() {
     return map;
   }, [followupVersion]);
 
+  const ledgerAccountsMap = useMemo(() => getStoredLedgerAccounts(), [followupVersion]);
+
+  const getMatchingFollowupForCustomer = useCallback((c) => {
+    const cleanPhone = c.phone ? String(c.phone).replace(/\D/g, '') : '';
+    const rawInq = String(c.inquiryNo || '').trim().toLowerCase();
+    return (
+      followupsMap.get(String(c.id)) ||
+      (c._id && followupsMap.get(String(c._id))) ||
+      (cleanPhone && cleanPhone.length >= 10 && followupsMap.get(`phone_${cleanPhone}`)) ||
+      (rawInq && rawInq !== '#inq-0000' && rawInq !== 'inq-0000' && followupsMap.get(`inq_${rawInq}`)) ||
+      null
+    );
+  }, [followupsMap]);
+
+  const checkProtectedDeal = useCallback((c, matchingFup = null) => {
+    if (!c) return false;
+    if (isDealDoneRecord(c, matchingFup)) return true;
+    const acc = ledgerAccountsMap[String(c.id)] || (c._id ? ledgerAccountsMap[String(c._id)] : null);
+    if (acc && ((Number(acc.agreedProjectCost) || 0) > 0 || (Array.isArray(acc.instalments) && acc.instalments.length > 0))) {
+      return true;
+    }
+    return false;
+  }, [ledgerAccountsMap]);
+
   useEffect(() => {
     loadData();
 
@@ -784,11 +834,17 @@ export default function CustomersPage() {
   }, [user, loadData]);
 
   const handleDelete = useCallback((id, name) => {
+    const targetCust = customers.find(c => String(c.id) === String(id) || String(c._id) === String(id));
+    const matchingFup = targetCust ? getMatchingFollowupForCustomer(targetCust) : null;
+    if (targetCust && checkProtectedDeal(targetCust, matchingFup)) {
+      alert(`"${name || 'This customer'}" is a Deal Done account and cannot be deleted.`);
+      return;
+    }
     if (confirm(`Are you sure you want to delete "${name || 'this customer'}"?`)) {
       deleteLead(id);
       loadData();
     }
-  }, [loadData]);
+  }, [customers, getMatchingFollowupForCustomer, checkProtectedDeal, loadData]);
 
   const openAddModal = useCallback(() => {
     setEditingCustomer(null);
@@ -1049,12 +1105,8 @@ export default function CustomersPage() {
               </div>
             ) : (
               visibleCustomers.map((c) => {
-                const cleanPhone = c.phone ? String(c.phone).replace(/\D/g, '') : '';
-                const rawInq = String(c.inquiryNo || '').trim().toLowerCase();
-                const matchingFup = followupsMap.get(String(c.id)) ||
-                  (c._id && followupsMap.get(String(c._id))) ||
-                  (cleanPhone && cleanPhone.length >= 10 && followupsMap.get(`phone_${cleanPhone}`)) ||
-                  (rawInq && rawInq !== '#inq-0000' && rawInq !== 'inq-0000' && followupsMap.get(`inq_${rawInq}`));
+                const matchingFup = getMatchingFollowupForCustomer(c);
+                const isProtectedDeal = checkProtectedDeal(c, matchingFup);
                 return (
                   <CustomerCard
                     key={c.id}
@@ -1065,6 +1117,7 @@ export default function CustomersPage() {
                     canEdit={canEdit}
                     canDelete={canDelete}
                     canTransfer={canEdit || true}
+                    isProtectedDeal={isProtectedDeal}
                     isSelected={selectedLeadIds.has(String(c.id))}
                     onFlip={toggleFlip}
                     onToggleNote={toggleNoteExpand}
@@ -1154,20 +1207,25 @@ export default function CustomersPage() {
                     </td>
                   </tr>
                 ) : (
-                  visibleCustomers.map((c) => (
-                    <CustomerTableRow
-                      key={c.id}
-                      c={c}
-                      canEdit={canEdit}
-                      canDelete={canDelete}
-                      canTransfer={canEdit || true}
-                      isSelected={selectedLeadIds.has(String(c.id))}
-                      onEdit={openEditModal}
-                      onDelete={handleDelete}
-                      onTransfer={openTransferModal}
-                      onToggleSelect={toggleSelectLead}
-                    />
-                  ))
+                  visibleCustomers.map((c) => {
+                    const matchingFup = getMatchingFollowupForCustomer(c);
+                    const isProtectedDeal = checkProtectedDeal(c, matchingFup);
+                    return (
+                      <CustomerTableRow
+                        key={c.id}
+                        c={c}
+                        canEdit={canEdit}
+                        canDelete={canDelete}
+                        canTransfer={canEdit || true}
+                        isProtectedDeal={isProtectedDeal}
+                        isSelected={selectedLeadIds.has(String(c.id))}
+                        onEdit={openEditModal}
+                        onDelete={handleDelete}
+                        onTransfer={openTransferModal}
+                        onToggleSelect={toggleSelectLead}
+                      />
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -1360,18 +1418,19 @@ export default function CustomersPage() {
 
         .crm-main-content {
           margin-left: var(--sidebar-width);
-          margin-top: calc(var(--header-height, 70px) + var(--announcement-height, 0px) + 8px);
-          padding: 32px;
+          margin-top: calc(var(--header-height, 70px) + var(--announcement-height, 0px));
+          padding: var(--content-gutter, 10px);
           flex: 1;
           display: flex;
           flex-direction: column;
-          gap: 20px;
+          gap: 16px;
           min-width: 0;
+          box-sizing: border-box;
           transition: margin-top 0.25s ease, margin-left 0.3s ease;
         }
 
         .crm-main-content.collapsed {
-          margin-left: 80px;
+          margin-left: 60px;
         }
 
         /* ── PAGE HEADER CARD ───────────────────────────────── */
@@ -2528,8 +2587,8 @@ export default function CustomersPage() {
             margin-left: 0 !important;
             width: 100% !important;
             max-width: 100vw !important;
-            padding: 12px 10px !important;
-            margin-top: calc(58px + var(--announcement-height, 0px) + 6px) !important;
+            padding: var(--content-gutter, 10px) !important;
+            margin-top: calc(58px + var(--announcement-height, 0px)) !important;
             box-sizing: border-box !important;
           }
 

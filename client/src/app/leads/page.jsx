@@ -344,12 +344,13 @@ export default function LeadsPage() {
 
         .crm-main-content {
           margin-left: var(--sidebar-width);
-          margin-top: calc(var(--header-height, 70px) + var(--announcement-height, 0px) + 8px);
-          padding: 32px;
+          margin-top: calc(var(--header-height, 70px) + var(--announcement-height, 0px));
+          padding: var(--content-gutter, 10px);
           flex: 1;
           display: flex;
           flex-direction: column;
-          gap: 24px;
+          gap: 18px;
+          box-sizing: border-box;
           transition: margin-top 0.25s ease, margin-left 0.3s ease;
         }
 
@@ -684,9 +685,9 @@ export default function LeadsPage() {
         @media (max-width: 1024px) {
           .crm-main-content {
             margin-left: 0 !important;
-            margin-top: calc(58px + var(--announcement-height, 0px) + 6px) !important;
+            margin-top: calc(58px + var(--announcement-height, 0px)) !important;
             width: 100% !important;
-            padding: 12px 10px !important;
+            padding: var(--content-gutter, 10px) !important;
             box-sizing: border-box !important;
           }
           .page-action-header {
@@ -706,7 +707,7 @@ export default function LeadsPage() {
             gap: 14px;
           }
           .crm-main-content {
-            padding: 10px 8px !important;
+            padding: var(--content-gutter, 10px) !important;
           }
         }
       `}</style>

@@ -51,7 +51,7 @@ export default function SettingsPage() {
 
       <style jsx>{`
         .crm-layout { display: flex; min-height: 100vh; }
-        .crm-main-content { margin-left: var(--sidebar-width); margin-top: calc(var(--header-height, 70px) + var(--announcement-height, 0px)); padding: 24px 28px; flex: 1; display: flex; flex-direction: column; gap: 24px; }
+        .crm-main-content { margin-left: var(--sidebar-width); margin-top: calc(var(--header-height, 70px) + var(--announcement-height, 0px)); padding: var(--content-gutter, 10px); flex: 1; display: flex; flex-direction: column; gap: 18px; box-sizing: border-box; }
         .page-action-header { padding: 24px 28px; display: flex; align-items: center; justify-content: space-between; }
         .page-action-header h2 { font-family: var(--font-heading); font-size: 1.5rem; }
         .page-action-header p { color: var(--text-secondary); font-size: 0.9rem; }
@@ -65,9 +65,9 @@ export default function SettingsPage() {
         @media (max-width: 1024px) {
           .crm-main-content {
             margin-left: 0 !important;
-            margin-top: calc(58px + var(--announcement-height, 0px) + 6px) !important;
+            margin-top: calc(58px + var(--announcement-height, 0px)) !important;
             width: 100% !important;
-            padding: 14px 12px !important;
+            padding: var(--content-gutter, 10px) !important;
           }
           .page-action-header { flex-direction: column; align-items: flex-start; gap: 12px; }
         }

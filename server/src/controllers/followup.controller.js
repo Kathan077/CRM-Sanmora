@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Followup = require('../models/Followup.model');
 const User = require('../models/User.model');
+const { isDealDoneProtected } = require('../utils/dealProtection');
 
 // Helper to determine if user is Super Admin / Main Admin
 const isUserAdmin = (user) => {
@@ -274,6 +275,8 @@ exports.createFollowup = async (req, res) => {
       existing.preferredTime = isClosedLead ? '' : (followupData.preferredTime || existing.preferredTime);
       if (followupData.notes) existing.notes = followupData.notes;
       if (followupData.leadStatus) existing.leadStatus = (normSt.includes('done') || normSt.includes('won')) ? 'Deal Done' : followupData.leadStatus;
+      if (Number(followupData.dealAmount) > 0) existing.dealAmount = Number(followupData.dealAmount);
+      if (followupData.advanceAmount !== undefined && Number(followupData.advanceAmount) >= 0) existing.advanceAmount = Number(followupData.advanceAmount) || 0;
       existing.status = isClosedLead ? 'No FollowUp' : (followupData.status || existing.status || 'Active');
       if (isClosedLead) existing.closingReason = (normSt.includes('done') || normSt.includes('won')) ? 'Deal Done (Won)' : 'Closed';
 
@@ -368,6 +371,13 @@ exports.deleteFollowup = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: 'Follow-up record not found'
+      });
+    }
+
+    if (await isDealDoneProtected({ followup })) {
+      return res.status(403).json({
+        success: false,
+        message: 'Deal Done follow-up records are protected and cannot be deleted.'
       });
     }
 

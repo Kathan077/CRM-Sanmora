@@ -21,6 +21,7 @@ import {
   updateFollowupStatus,
   deleteFollowup,
   deleteAllFollowups,
+  isDealDoneProtectedRecord,
   saveLead,
   filterByRole,
   getSubordinateUsers,
@@ -33,12 +34,11 @@ import {
 } from '../../utils/crmStore';
 import {
   PhoneCall,
-  Plus,
+  MessageSquarePlus,
   Calendar,
   Clock,
   CheckCircle2,
   Trash2,
-  Edit2,
   Search,
   Filter,
   Download,
@@ -98,6 +98,7 @@ const FollowUpTableRow = React.memo(function FollowUpTableRow({
   const isCold = rawLeadStatus.includes('cold') || /cold\s*lead/i.test(f.notes || '');
 
   const eff = resolveEffectiveAssignee(f, todayStr);
+  const historyCount = Array.isArray(f.history) && f.history.length > 0 ? f.history.length : (f.followupDate ? 1 : 0);
 
   return (
     <tr className="fup-table-row">
@@ -106,19 +107,18 @@ const FollowUpTableRow = React.memo(function FollowUpTableRow({
         <div className="row-action-btns">
           <button
             onClick={() => onOpenManageModal(f)}
-            className="circle-act-btn btn-edit"
-            title="Edit & Manage Followup"
-            type="button"
-          >
-            <Edit2 size={13} />
-          </button>
-          <button
-            onClick={() => onOpenManageModal(f)}
-            className="circle-act-btn btn-add-fup"
+            className="fup-pro-action-btn"
             title="Manage TeleCaller External FollowUp & Timeline History"
+            aria-label={`Manage Follow-Up for ${displayName}`}
             type="button"
           >
-            <Plus size={14} />
+            <span className="fup-pro-act-icon">
+              <MessageSquarePlus size={14} strokeWidth={2.25} />
+            </span>
+            <span className="fup-pro-act-text">Follow-Up</span>
+            {historyCount > 0 && (
+              <span className="fup-pro-act-count">{historyCount}</span>
+            )}
           </button>
         </div>
       </td>
@@ -560,6 +560,11 @@ export default function FollowupsPage() {
   }, []);
 
   const handleDeleteFollowup = (fupId) => {
+    const targetFup = followups.find(item => String(item.id) === String(fupId) || String(item._id) === String(fupId));
+    if (targetFup && isDealDoneProtectedRecord(targetFup)) {
+      alert('Deal Done follow-up records are protected and cannot be deleted.');
+      return;
+    }
     if (window.confirm('Are you sure you want to delete this follow-up record?')) {
       deleteFollowup(fupId);
       loadFollowups(employees);
@@ -1070,6 +1075,11 @@ export default function FollowupsPage() {
   };
 
   const handleDelete = (id) => {
+    const targetFup = followups.find(item => String(item.id) === String(id) || String(item._id) === String(id));
+    if (targetFup && isDealDoneProtectedRecord(targetFup)) {
+      alert('Deal Done follow-up records are protected and cannot be deleted.');
+      return;
+    }
     deleteFollowup(id);
     loadFollowups();
   };

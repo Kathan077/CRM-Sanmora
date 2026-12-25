@@ -777,13 +777,14 @@ export default function RolesPage() {
 
         .crm-main-content {
           margin-left: var(--sidebar-width);
-          margin-top: calc(var(--header-height, 70px) + var(--announcement-height, 0px) + 8px);
-          padding: 26px 30px;
+          margin-top: calc(var(--header-height, 70px) + var(--announcement-height, 0px));
+          padding: var(--content-gutter, 10px);
           flex: 1;
           display: flex;
           flex-direction: column;
-          gap: 22px;
+          gap: 18px;
           min-width: 0;
+          box-sizing: border-box;
           transition: margin-top 0.25s ease, margin-left 0.3s ease;
         }
 
@@ -2289,10 +2290,10 @@ export default function RolesPage() {
           .crm-main-content,
           .crm-main-content.collapsed {
             margin-left: 0 !important;
-            margin-top: calc(58px + var(--announcement-height, 0px) + 6px) !important;
+            margin-top: calc(58px + var(--announcement-height, 0px)) !important;
             width: 100% !important;
             max-width: 100vw !important;
-            padding: 16px 14px !important;
+            padding: var(--content-gutter, 10px) !important;
             box-sizing: border-box !important;
             overflow-x: hidden !important;
           }
@@ -2334,8 +2335,8 @@ export default function RolesPage() {
         @media (max-width: 768px) {
           .crm-main-content,
           .crm-main-content.collapsed {
-            padding: 12px 10px !important;
-            gap: 14px !important;
+            padding: var(--content-gutter, 10px) !important;
+            gap: 12px !important;
           }
 
           .ultra-hero {
@@ -2656,7 +2657,7 @@ export default function RolesPage() {
         @media (max-width: 480px) {
           .crm-main-content,
           .crm-main-content.collapsed {
-            padding: 10px 8px !important;
+            padding: var(--content-gutter, 10px) !important;
             gap: 12px !important;
           }
 

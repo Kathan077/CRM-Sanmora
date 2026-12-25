@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Customer = require('../models/Customer.model');
 const User = require('../models/User.model');
 const Followup = require('../models/Followup.model');
+const { isDealDoneProtected } = require('../utils/dealProtection');
 
 // Helper to determine if user is Super Admin / Main Admin
 const isUserAdmin = (user) => {
@@ -467,6 +468,13 @@ exports.deleteCustomer = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: 'Customer record not found'
+      });
+    }
+
+    if (await isDealDoneProtected({ customer })) {
+      return res.status(403).json({
+        success: false,
+        message: 'Deal Done records are protected and cannot be deleted.'
       });
     }
 
