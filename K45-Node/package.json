@@ -1,0 +1,10 @@
+{
+  "name": "k45-hrms-reader",
+  "version": "1.0.0",
+  "description": "Local read-only attendance check for ZKTeco K45 Pro/ID",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=18"},
+  "scripts": { "test": "node --test checks.test.mjs" },
+  "dependencies": {"@graphland/zkteco":"0.1.0"}
+}
