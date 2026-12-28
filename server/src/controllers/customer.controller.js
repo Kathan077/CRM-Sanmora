@@ -2,7 +2,8 @@ const mongoose = require('mongoose');
 const Customer = require('../models/Customer.model');
 const User = require('../models/User.model');
 const Followup = require('../models/Followup.model');
-const { isDealDoneProtected } = require('../utils/dealProtection');
+const { isDealDoneProtected, hasRecordDealDone } = require('../utils/dealProtection');
+const { syncCustomerToRelevantUsers } = require('../services/googleContacts.service');
 
 // Helper to determine if user is Super Admin / Main Admin
 const isUserAdmin = (user) => {
@@ -300,6 +301,7 @@ exports.createCustomer = async (req, res) => {
     const customerData = {
       ...req.body,
       inquiryNo: inq,
+      wasEverDealDone: hasRecordDealDone(req.body),
       createdBy: req.body.createdBy || creatorName,
       createdById: req.body.createdById || creatorId,
       assignedTo: req.body.assignedTo || creatorName,
@@ -309,6 +311,8 @@ exports.createCustomer = async (req, res) => {
     const customer = await Customer.create(customerData);
     const obj = customer.toObject();
     const result = { ...obj, id: String(obj._id) };
+
+    syncCustomerToRelevantUsers(customer).catch(() => {});
 
     // Auto-create corresponding Followup record in MongoDB if not exists
     try {
@@ -414,7 +418,12 @@ exports.updateCustomer = async (req, res) => {
       });
     }
 
-    customer = await Customer.findByIdAndUpdate(id, req.body, {
+    const lockEverDealDone = hasRecordDealDone(customer) || hasRecordDealDone(req.body);
+    const updatePayload = lockEverDealDone
+      ? { ...req.body, wasEverDealDone: true }
+      : req.body;
+
+    customer = await Customer.findByIdAndUpdate(id, updatePayload, {
       new: true,
       runValidators: true
     });
@@ -429,6 +438,7 @@ exports.updateCustomer = async (req, res) => {
       if (req.body.assignedTo) updateFields.assignedTo = req.body.assignedTo;
       if (req.body.assignedToId) updateFields.assignedToId = req.body.assignedToId;
       if (req.body.leadStatus) updateFields.leadStatus = req.body.leadStatus;
+      if (lockEverDealDone) updateFields.wasEverDealDone = true;
 
       if (Object.keys(updateFields).length > 0) {
         await Followup.updateMany(
@@ -442,6 +452,8 @@ exports.updateCustomer = async (req, res) => {
 
     const obj = customer.toObject();
     const result = { ...obj, id: String(obj._id) };
+
+    syncCustomerToRelevantUsers(customer).catch(() => {});
 
     res.status(200).json({
       success: true,
@@ -602,6 +614,8 @@ exports.transferCustomer = async (req, res) => {
 
     const obj = customer.toObject();
     const result = { ...obj, id: String(obj._id) };
+
+    syncCustomerToRelevantUsers(customer).catch(() => {});
 
     res.status(200).json({
       success: true,

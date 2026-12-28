@@ -1,5 +1,7 @@
 const Role = require('../models/Role.model');
 const User = require('../models/User.model');
+const AttendanceSettings = require('../models/AttendanceSettings.model');
+const BiometricDevice = require('../models/BiometricDevice.model');
 const { ALL_PERMISSIONS, SYSTEM_PERMISSIONS } = require('../constants/permissions');
 
 const seedInitialData = async () => {
@@ -133,6 +135,46 @@ const seedInitialData = async () => {
       superAdminUser.isActive = true;
       await superAdminUser.save({ validateBeforeSave: false });
     }
+
+    // 6. Seed Default Biometric Attendance Settings & Device Record (Non-destructive)
+    await AttendanceSettings.findOneAndUpdate(
+      { companyKey: 'default' },
+      {
+        $setOnInsert: {
+          companyKey: 'default',
+          timezone: process.env.ATTENDANCE_TIMEZONE || 'Asia/Kolkata',
+          shiftStartTime: process.env.ATTENDANCE_SHIFT_START || '09:30',
+          shiftEndTime: process.env.ATTENDANCE_SHIFT_END || '18:30',
+          lateGraceMinutes: Number(process.env.ATTENDANCE_LATE_GRACE_MINUTES || 15),
+          halfDayThresholdMinutes: Number(process.env.ATTENDANCE_HALF_DAY_MINUTES || 240),
+          debounceSeconds: Number(process.env.ATTENDANCE_DEBOUNCE_SECONDS || 120),
+          workingDays: [1, 2, 3, 4, 5, 6],
+          breakMode: 'multi_punch_gaps',
+          punchCodeStrategy: 'chronological_first_in_last_out',
+          syncIntervalSeconds: Number(process.env.BIOMETRIC_POLL_INTERVAL_SECONDS || 60)
+        }
+      },
+      { upsert: true }
+    );
+
+    await BiometricDevice.findOneAndUpdate(
+      { companyKey: 'default', deviceId: 'k45-main' },
+      {
+        $setOnInsert: {
+          companyKey: 'default',
+          deviceId: 'k45-main',
+          name: 'Main Office ZKTeco K45 Pro/ID',
+          brand: 'ZKTeco',
+          model: 'K45 Pro/ID',
+          platform: 'ZLM60_TFT',
+          ip: process.env.K45_IP || '',
+          port: Number(process.env.K45_PORT || 4370),
+          connectionMode: process.env.BIOMETRIC_DIRECT_POLL_ENABLED === 'true' ? 'direct_lan' : 'connector',
+          status: 'unknown'
+        }
+      },
+      { upsert: true }
+    );
 
     console.log('[Seed] Initial data seeding complete!');
   } catch (error) {

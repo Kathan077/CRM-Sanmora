@@ -34,6 +34,8 @@ import {
   Building2,
   Shield,
   Activity,
+  Fingerprint,
+  IndianRupee,
   Megaphone
 } from 'lucide-react';
 
@@ -93,6 +95,14 @@ const MODULES_CATALOG = [
     icon: Activity,
     color: '#8B5CF6',
     bg: 'rgba(139, 92, 246, 0.1)'
+  },
+  {
+    id: 'attendance',
+    name: 'Biometric Attendance',
+    subtitle: 'Device punches & working hours',
+    icon: Fingerprint,
+    color: '#0EA5E9',
+    bg: 'rgba(14, 165, 233, 0.1)'
   },
   {
     id: 'announcements',
@@ -178,6 +188,8 @@ export default function UserWizardModal({
   const [department, setDepartment] = useState('Sales & Business Development');
   const [roleId, setRoleId] = useState('');
   const [reportingTo, setReportingTo] = useState('');
+  const [biometricId, setBiometricId] = useState('');
+  const [monthlySalary, setMonthlySalary] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [matrix, setMatrix] = useState({});
 
@@ -248,6 +260,8 @@ export default function UserWizardModal({
         setDisplayName(editingUser.name || '');
         setDepartment(editingUser.department || 'Sales & Business Development');
         setReportingTo(editingUser.reportingTo?._id || editingUser.reportingTo || '');
+        setBiometricId(editingUser.biometricId || '');
+        setMonthlySalary(Number(editingUser.monthlySalary) > 0 ? String(editingUser.monthlySalary) : '');
         setIsActive(editingUser.isActive !== undefined ? editingUser.isActive : true);
 
         const customPerms = Array.isArray(editingUser.customPermissions)
@@ -265,6 +279,8 @@ export default function UserWizardModal({
         setDisplayName('');
         setDepartment('Sales & Business Development');
         setReportingTo('');
+        setBiometricId('');
+        setMonthlySalary('');
         setIsActive(true);
 
         populateMatrixFromRole(targetRoleInput);
@@ -365,10 +381,14 @@ export default function UserWizardModal({
       department: department?.trim() || 'Sales',
       designation: department?.trim() || 'Executive',
       reportingTo: reportingTo || null,
+      biometricId: biometricId.trim() || null,
       isActive,
       customPermissions: extraUserPerms,
       deniedPermissions: deniedUserPerms
     };
+    if (!isNonAdmin) {
+      payload.monthlySalary = monthlySalary === '' ? 0 : Math.max(0, Number(monthlySalary) || 0);
+    }
     if (password) payload.password = password.trim();
     onSubmit(payload);
   };
@@ -584,12 +604,55 @@ export default function UserWizardModal({
               </div>
             </div>
 
-            {/* Row 3: Status Toggle */}
-            <div className="wz-field">
-              <div className="wz-label-row">
-                <label className="wz-label">Account Access Status</label>
+            {/* Row 3: Biometric Machine ID + Status Toggle */}
+            <div className="wz-grid-2" style={{ marginTop: '12px' }}>
+              <div className="wz-field">
+                <div className="wz-label-row">
+                  <label className="wz-label">Biometric Machine User ID <span className="wz-optional">(Optional)</span></label>
+                </div>
+                <div className="wz-input-wrap">
+                  <Fingerprint size={15} className="wz-input-icon" />
+                  <input
+                    type="text"
+                    placeholder="e.g. 1 or 0007 (Exact machine ID)"
+                    value={biometricId}
+                    disabled={isNonAdmin}
+                    onChange={(e) => setBiometricId(e.target.value)}
+                    className="wz-input"
+                  />
+                </div>
               </div>
-              <div className={`wz-status-card ${isActive ? 'wz-status-active' : 'wz-status-inactive'}`}>
+
+              {!isNonAdmin ? (
+                <div className="wz-field">
+                  <div className="wz-label-row">
+                    <label className="wz-label">Monthly Payroll / Salary (₹) <span className="wz-optional">(Admin Only)</span></label>
+                  </div>
+                  <div className="wz-input-wrap">
+                    <IndianRupee size={15} className="wz-input-icon" />
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      placeholder="e.g. 30000"
+                      value={monthlySalary}
+                      onChange={(e) => setMonthlySalary(e.target.value)}
+                      className="wz-input"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="wz-field" />
+              )}
+            </div>
+
+            {/* Row 4: Account Status Toggle */}
+            <div className="wz-grid-2" style={{ marginTop: '12px' }}>
+              <div className="wz-field" style={{ gridColumn: '1 / -1' }}>
+                <div className="wz-label-row">
+                  <label className="wz-label">Account Access Status</label>
+                </div>
+                <div className={`wz-status-card ${isActive ? 'wz-status-active' : 'wz-status-inactive'}`}>
                 <div className="wz-status-info">
                   <span className={`wz-status-badge ${isActive ? 'wz-badge-active' : 'wz-badge-inactive'}`}>
                     {isActive ? 'Active' : 'Disabled'}
@@ -612,6 +675,7 @@ export default function UserWizardModal({
                   />
                   <span className="wz-toggle-slider" />
                 </label>
+              </div>
               </div>
             </div>
 

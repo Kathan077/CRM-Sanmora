@@ -119,6 +119,10 @@ const followupSchema = new mongoose.Schema(
       type: String,
       default: ''
     },
+    wasEverDealDone: {
+      type: Boolean,
+      default: false
+    },
     isTransferredLead: {
       type: Boolean,
       default: false

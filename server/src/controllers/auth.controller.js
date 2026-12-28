@@ -134,6 +134,8 @@ const login = async (req, res) => {
             isSystem: user.role.isSystem
           },
           monthlyTargets: user.monthlyTargets || [],
+          fieldPunchEnabled: Boolean(user.fieldPunchEnabled),
+          fieldPunchApprovedDate: user.fieldPunchApprovedDate || null,
           customPermissions: user.customPermissions || [],
           deniedPermissions: user.deniedPermissions || [],
           effectivePermissions
@@ -174,6 +176,8 @@ const getMe = async (req, res) => {
         isActive: user.isActive,
         role: user.role,
         monthlyTargets: user.monthlyTargets || [],
+        fieldPunchEnabled: Boolean(user.fieldPunchEnabled),
+        fieldPunchApprovedDate: user.fieldPunchApprovedDate || null,
         customPermissions: user.customPermissions || [],
         deniedPermissions: user.deniedPermissions || [],
         effectivePermissions

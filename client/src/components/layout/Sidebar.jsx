@@ -23,6 +23,7 @@ import {
   Sun,
   Moon,
   Activity,
+  Fingerprint,
   Megaphone,
   X
 } from 'lucide-react';
@@ -33,6 +34,12 @@ function Sidebar() {
   const { theme, toggleTheme } = useTheme();
 
   if (!user) return null;
+
+  const todayIstStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const isFieldAllowedToday = Boolean(
+    user?.fieldPunchEnabled === true ||
+    (user?.fieldPunchEnabled !== false && user?.fieldPunchApprovedDate && user.fieldPunchApprovedDate === todayIstStr)
+  );
 
   // 8 Authentic CRM Modules mapped directly to Matrix permissions
   const navItems = [
@@ -73,6 +80,12 @@ function Sidebar() {
       href: '/activity-logs',
       icon: Activity,
       show: can('activity_logs:view') || can('users:view') || user?.role?.name === 'Super Admin'
+    },
+    {
+      label: 'Attendance',
+      href: '/attendance',
+      icon: Fingerprint,
+      show: can('attendance:view') || user?.role?.name === 'Super Admin' || isFieldAllowedToday
     },
     {
       label: 'Announcements & News',

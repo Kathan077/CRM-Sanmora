@@ -542,6 +542,7 @@ export const saveLead = (leadData, currentUser = null) => {
     assignedTo: leadData.assignedTo || creatorName,
     assignedToId: leadData.assignedToId || creatorId,
     status: leadData.leadStatus || leadData.status || 'warm',
+    wasEverDealDone: isDealDoneRecord(leadData),
     createdAt: new Date().toISOString()
   };
 
@@ -596,9 +597,12 @@ export const saveLead = (leadData, currentUser = null) => {
 export const updateLead = (leadId, updatedData) => {
   const currentLeads = getStoredLeads();
   let targetLead = null;
+  let effectiveUpdatePayload = updatedData;
   const updatedLeads = currentLeads.map((l) => {
     if (l.id === leadId || l._id === leadId) {
-      targetLead = { ...l, ...updatedData };
+      const lockEver = Boolean(l.wasEverDealDone || updatedData.wasEverDealDone || isDealDoneRecord(l) || isDealDoneRecord(updatedData));
+      effectiveUpdatePayload = lockEver ? { ...updatedData, wasEverDealDone: true } : updatedData;
+      targetLead = { ...l, ...effectiveUpdatePayload };
       return targetLead;
     }
     return l;
@@ -606,7 +610,7 @@ export const updateLead = (leadId, updatedData) => {
 
   const mongoId = targetLead?._id || targetLead?.id || leadId;
   if (mongoId && !String(mongoId).startsWith('lead-')) {
-    customerService.updateCustomer(mongoId, updatedData).then(res => {
+    customerService.updateCustomer(mongoId, effectiveUpdatePayload).then(res => {
       if (res && res.success) syncCrmStoreWithBackendApi(null, true);
     }).catch(e => console.warn('[MongoDB Customer Update Error]:', e.message));
   }
@@ -997,9 +1001,11 @@ export const isDealDoneRecord = (record, extraRecord = null) => {
   const candidates = [record, extraRecord].filter(Boolean);
   for (const item of candidates) {
     if (
+      item.wasEverDealDone === true ||
       isDealDoneStatusText(item.status, item.closingReason) ||
       isDealDoneStatusText(item.leadStatus, item.closingReason) ||
-      Number(item.dealAmount) > 0
+      Number(item.dealAmount) > 0 ||
+      (Array.isArray(item.history) && item.history.some(h => h && (isDealDoneStatusText(h.leadStatus, '') || Number(h.dealAmount) > 0)))
     ) {
       return true;
     }
@@ -1154,6 +1160,7 @@ export const createOrUpdateFollowupThreadFromLead = (lead, currentUser = null, i
       leadStatus: effectiveLeadStatus,
       status: isCold ? 'No FollowUp' : (existing.status || 'Active'),
       closingReason: isCold ? 'Closed' : (existing.closingReason || '—'),
+      wasEverDealDone: Boolean(existing.wasEverDealDone || lead.wasEverDealDone || effectiveLeadStatus === 'Deal Done' || isDealDoneRecord(existing) || isDealDoneRecord(lead)),
       history: history
     };
 
@@ -1203,6 +1210,7 @@ export const createOrUpdateFollowupThreadFromLead = (lead, currentUser = null, i
       leadStatus: effectiveLeadStatus,
       status: isCold ? 'No FollowUp' : 'Active',
       closingReason: isCold ? 'Closed' : '—',
+      wasEverDealDone: Boolean(lead.wasEverDealDone || effectiveLeadStatus === 'Deal Done' || isDealDoneRecord(lead)),
       history: [newHistoryItem]
     };
 
@@ -1320,6 +1328,7 @@ export const addCustomerFollowup = (fupData, currentUser = null) => {
       leadStatus: leadStatusValue,
       status: isInactive ? 'No FollowUp' : 'Active',
       closingReason: isInactive ? (leadStatusValue === 'Cold' ? 'Cold Lead (Archive)' : leadStatusValue === 'Deal Done' ? 'Deal Done (Won)' : 'Deal Cancelled') : '—',
+      wasEverDealDone: Boolean(existing.wasEverDealDone || isDealDoneRecord(existing) || leadStatusValue === 'Deal Done' || dealAmtNum > 0),
       ...(dealAmtNum > 0 ? { dealAmount: dealAmtNum, advanceAmount: advAmtNum } : {}),
       history: updatedHistory
     };
@@ -1350,6 +1359,7 @@ export const addCustomerFollowup = (fupData, currentUser = null) => {
       leadStatus: leadStatusValue,
       status: isInactive ? 'No FollowUp' : 'Active',
       closingReason: isInactive ? (leadStatusValue === 'Cold' ? 'Cold Lead (Archive)' : leadStatusValue === 'Deal Done' ? 'Deal Done (Won)' : 'Deal Cancelled') : '—',
+      wasEverDealDone: Boolean(leadStatusValue === 'Deal Done' || dealAmtNum > 0),
       ...(dealAmtNum > 0 ? { dealAmount: dealAmtNum, advanceAmount: advAmtNum } : {}),
       history: [newHistoryItem]
     };
@@ -1512,6 +1522,7 @@ export const updateCustomerLastFollowup = (fupData, currentUser = null) => {
     leadStatus: leadStatusValue,
     status: isInactive ? 'No FollowUp' : 'Active',
     closingReason: isInactive ? (leadStatusValue === 'Cold' ? 'Cold Lead (Archive)' : leadStatusValue === 'Deal Done' ? 'Deal Done (Won)' : 'Deal Cancelled') : '—',
+    wasEverDealDone: Boolean(existing.wasEverDealDone || isDealDoneRecord(existing) || leadStatusValue === 'Deal Done' || dealAmtNum > 0),
     ...(dealAmtNum > 0 ? { dealAmount: dealAmtNum, advanceAmount: advAmtNum } : {}),
     history: updatedHistory
   };
@@ -1618,6 +1629,7 @@ export const syncLeadFromFollowupThread = (thread, currentUser = null, pendingDe
     followupNotes: thread.notes || existing?.followupNotes || '',
     leadStatus: thread.leadStatus || mappedStatus,
     status: mappedStatus,
+    wasEverDealDone: Boolean(existing?.wasEverDealDone || thread.wasEverDealDone || isDealDoneRecord(existing) || isDealDoneRecord(thread) || mappedStatus === 'won'),
     ...(dealAmtNum > 0 ? {
       leadValue: Number(existing?.leadValue) > 0 ? Number(existing.leadValue) : dealAmtNum,
       dealAmount: Number(existing?.dealAmount) > 0 ? Number(existing.dealAmount) : dealAmtNum,

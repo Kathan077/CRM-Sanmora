@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import Sidebar from '../../components/layout/Sidebar';
 import Header from '../../components/layout/Header';
@@ -9,13 +10,14 @@ const ManageFollowUpModal = dynamic(() => import('../../components/customers/Man
 const TransferLeadModal = dynamic(() => import('../../components/customers/TransferLeadModal'), { ssr: false });
 import { useAuth } from '../../context/AuthContext';
 import { userService } from '../../services/user.service';
+import { googleContactsService } from '../../services/googleContacts.service';
 import { getStoredLeads, getStoredFollowups, getStoredLedgerAccounts, isDealDoneRecord, saveLead, updateLead, deleteLead, transferLead, bulkTransferLeads, filterByRole, getSubordinateUsers, isAdminUser, syncCrmStoreWithBackendApi, formatDateDMY } from '../../utils/crmStore';
 import {
   Users, User, Plus, Search, Mail, Phone, Building2, Trash2, Edit, Lock,
   CheckCircle, CheckCircle2, Sparkles, Filter, RefreshCw, X, Hash, MapPin,
   TrendingUp, Flame, Snowflake, Target, ChevronRight, UserCheck, ChevronDown, Check,
   ShieldCheck, LayoutGrid, List, Globe, ExternalLink,
-  Calendar, Clock, Tag, FileText, RotateCcw, ArrowRightLeft
+  Calendar, Clock, Tag, FileText, RotateCcw, ArrowRightLeft, Smartphone, FileSpreadsheet
 } from 'lucide-react';
 
 // Get Initials for Avatar
@@ -619,6 +621,86 @@ export default function CustomersPage() {
   // Bulk Lead Selection state
   const [selectedLeadIds, setSelectedLeadIds]       = useState(new Set());
 
+  // Google Contacts Caller-ID Auto-Sync state
+  const [gcStatus, setGcStatus]                     = useState({
+    loading: true,
+    configured: false,
+    connected: false,
+    connectedEmail: '',
+    lastSyncedAt: null
+  });
+  const [gcConnecting, setGcConnecting]             = useState(false);
+  const [gcSyncing, setGcSyncing]                   = useState(false);
+  const [gcNotice, setGcNotice]                     = useState({ type: '', text: '' });
+
+  const showGcNotice = useCallback((type, text) => {
+    setGcNotice({ type, text });
+    setTimeout(() => {
+      setGcNotice((curr) => (curr.text === text ? { type: '', text: '' } : curr));
+    }, 6500);
+  }, []);
+
+  const loadGoogleContactsStatus = useCallback(async () => {
+    try {
+      const res = await googleContactsService.getStatus();
+      if (res?.success && res.data) {
+        setGcStatus({ loading: false, ...res.data });
+      } else {
+        setGcStatus((prev) => ({ ...prev, loading: false }));
+      }
+    } catch {
+      setGcStatus((prev) => ({ ...prev, loading: false }));
+    }
+  }, []);
+
+  const handleSyncAllGoogleContacts = useCallback(async (isAutoAfterConnect = false) => {
+    setGcSyncing(true);
+    try {
+      const res = await googleContactsService.syncAll();
+      if (res?.success) {
+        const d = res.data || {};
+        showGcNotice(
+          'success',
+          `${isAutoAfterConnect ? 'Google Contacts connected! ' : ''}Synced ${d.syncedCount || 0} clients to your phone contacts${d.skippedNoPhone ? ` (${d.skippedNoPhone} had no phone number)` : ''}.`
+        );
+        await loadGoogleContactsStatus();
+      }
+    } catch (err) {
+      showGcNotice('error', err.message || 'Failed to sync contacts to Google.');
+    } finally {
+      setGcSyncing(false);
+    }
+  }, [loadGoogleContactsStatus, showGcNotice]);
+
+  const handleConnectGoogleContacts = async () => {
+    setGcConnecting(true);
+    try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const res = await googleContactsService.getAuthUrl(origin);
+      if (res?.success && res.data?.authUrl) {
+        window.location.href = res.data.authUrl;
+        return;
+      }
+      showGcNotice('error', 'Could not start Google Contacts authorization.');
+    } catch (err) {
+      showGcNotice('error', err.message || 'Google OAuth keys not configured on server.');
+    } finally {
+      setGcConnecting(false);
+    }
+  };
+
+  const handleDisconnectGoogleContacts = async () => {
+    try {
+      const res = await googleContactsService.disconnect();
+      if (res?.success) {
+        showGcNotice('success', 'Disconnected Google Contacts sync.');
+        await loadGoogleContactsStatus();
+      }
+    } catch (err) {
+      showGcNotice('error', err.message || 'Failed to disconnect.');
+    }
+  };
+
   // Compute allowed employees for the logged-in user (Admins see all; Non-Admins see hierarchy team)
   const allowedEmployees = useMemo(() => {
     if (isAdminUser(user)) {
@@ -775,6 +857,24 @@ export default function CustomersPage() {
       }
     }
     loadEmployees();
+
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const gcParam = params.get('google_contacts');
+      if (gcParam === 'connected') {
+        window.history.replaceState({}, '', window.location.pathname);
+        loadGoogleContactsStatus().then(() => {
+          handleSyncAllGoogleContacts(true);
+        });
+      } else if (gcParam === 'error') {
+        const reason = params.get('reason') || 'Authorization failed';
+        window.history.replaceState({}, '', window.location.pathname);
+        showGcNotice('error', `Google Contacts connection failed: ${reason}`);
+        loadGoogleContactsStatus();
+      } else {
+        loadGoogleContactsStatus();
+      }
+    }
 
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer);
@@ -991,6 +1091,13 @@ export default function CustomersPage() {
           </div>
 
           <div className="cp-hdr-actions">
+            {isAdminUser(user) && (
+              <Link href="/settings#backup" className="cp-gc-btn-disconnect cp-backup-link-btn" title="Export / Import Full CRM Excel Backup">
+                <FileSpreadsheet size={15} />
+                <span>Backup / Restore</span>
+              </Link>
+            )}
+
             {/* GRID / LIST VIEW TOGGLE SWITCH */}
             <div className="cp-view-toggle">
               <button
@@ -1020,6 +1127,76 @@ export default function CustomersPage() {
             )}
           </div>
         </div>
+
+        {/* ══ CALLER ID / GOOGLE CONTACTS AUTO-SYNC BAR ═══════ */}
+        {!gcStatus.loading && (
+          <div className={`cp-gc-bar ${gcStatus.connected ? 'is-connected' : ''}`}>
+            <div className="cp-gc-left">
+              <div className="cp-gc-ico">
+                <Smartphone size={16} />
+              </div>
+              <div className="cp-gc-copy">
+                <div className="cp-gc-title">
+                  <span>Phone Caller ID Sync (Google Contacts)</span>
+                  {gcStatus.connected && (
+                    <span className="cp-gc-pill">
+                      <CheckCircle2 size={12} /> Connected{gcStatus.connectedEmail ? `: ${gcStatus.connectedEmail}` : ''}
+                    </span>
+                  )}
+                </div>
+                <p className="cp-gc-sub">
+                  {gcStatus.connected
+                    ? 'New & edited CRM clients auto-sync to your Google Contacts so incoming calls display Client Name & Company Name.'
+                    : gcStatus.configured
+                      ? 'Connect your Gmail once to auto-sync your CRM clients to your phone contacts for incoming Caller ID.'
+                      : 'Add GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in server/.env to activate Google Contacts Caller ID sync.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="cp-gc-actions">
+              {!gcStatus.connected ? (
+                <button
+                  type="button"
+                  onClick={handleConnectGoogleContacts}
+                  disabled={gcConnecting || !gcStatus.configured}
+                  className="cp-gc-btn-connect"
+                >
+                  <Phone size={14} />
+                  <span>{gcConnecting ? 'Opening Google...' : 'Connect Google Contacts'}</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleSyncAllGoogleContacts(false)}
+                    disabled={gcSyncing}
+                    className="cp-gc-btn-sync"
+                  >
+                    <RefreshCw size={14} className={gcSyncing ? 'cp-spin-ico' : ''} />
+                    <span>{gcSyncing ? 'Syncing Clients...' : 'Sync Existing Clients'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDisconnectGoogleContacts}
+                    className="cp-gc-btn-disconnect"
+                  >
+                    Disconnect
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {gcNotice.text && (
+          <div className={`cp-gc-notice ${gcNotice.type === 'error' ? 'is-error' : 'is-success'}`}>
+            <span>{gcNotice.text}</span>
+            <button type="button" onClick={() => setGcNotice({ type: '', text: '' })} className="cp-gc-notice-close">
+              <X size={14} />
+            </button>
+          </div>
+        )}
 
         {/* ══ FILTER & SEARCH CONTROL BAR ══════════════════════ */}
         <div className="cp-control-bar">
@@ -2796,6 +2973,228 @@ export default function CustomersPage() {
 
           .cp-card-name {
             font-size: 0.92rem !important;
+          }
+        }
+
+        /* ── GOOGLE CONTACTS CALLER-ID SYNC BAR ─────────────── */
+        .cp-gc-bar {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 16px;
+          flex-wrap: wrap;
+          padding: 13px 18px;
+          border-radius: 16px;
+          background: #FFFFFF;
+          border: 1.5px solid #E2E8F0;
+          box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+        }
+
+        .cp-gc-bar.is-connected {
+          border-color: #DDD6FE;
+          background: linear-gradient(135deg, #FFFFFF 0%, #F5F3FF 100%);
+        }
+
+        .cp-gc-left {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          flex: 1;
+          min-width: 240px;
+        }
+
+        .cp-gc-ico {
+          width: 38px;
+          height: 38px;
+          border-radius: 11px;
+          background: linear-gradient(135deg, #7C3AED 0%, #4F46E5 100%);
+          color: #FFFFFF;
+          box-shadow: 0 4px 12px rgba(124, 58, 237, 0.28);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
+        }
+
+        .cp-gc-bar.is-connected .cp-gc-ico {
+          background: linear-gradient(135deg, #7C3AED 0%, #4F46E5 100%);
+          color: #FFFFFF;
+        }
+
+        .cp-gc-copy {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+          min-width: 0;
+        }
+
+        .cp-gc-title {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex-wrap: wrap;
+          font-size: 0.88rem;
+          font-weight: 700;
+          color: #0F172A;
+        }
+
+        .cp-gc-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 2px 9px;
+          border-radius: 999px;
+          font-size: 0.72rem;
+          font-weight: 700;
+          background: #DCFCE7;
+          color: #166534;
+          border: 1px solid #86EFAC;
+        }
+
+        .cp-gc-sub {
+          margin: 0;
+          font-size: 0.78rem;
+          color: #64748B;
+          line-height: 1.35;
+        }
+
+        .cp-gc-actions {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex-wrap: wrap;
+        }
+
+        .cp-gc-btn-connect,
+        .cp-gc-btn-sync {
+          height: 36px;
+          padding: 0 14px;
+          border-radius: 10px;
+          border: none;
+          cursor: pointer;
+          font-size: 0.8rem;
+          font-weight: 700;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          white-space: nowrap;
+          background: linear-gradient(135deg, #7C3AED 0%, #6366F1 100%);
+          color: #FFFFFF;
+          box-shadow: 0 4px 12px rgba(124, 58, 237, 0.25);
+          transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+        }
+
+        .cp-gc-btn-connect:disabled,
+        .cp-gc-btn-sync:disabled {
+          opacity: 0.52;
+          cursor: not-allowed;
+        }
+
+        .cp-gc-btn-connect:hover:not(:disabled),
+        .cp-gc-btn-sync:hover:not(:disabled) {
+          transform: translateY(-1px);
+          box-shadow: 0 6px 16px rgba(124, 58, 237, 0.35);
+        }
+
+        .cp-gc-btn-disconnect {
+          height: 36px;
+          padding: 0 12px;
+          border-radius: 10px;
+          border: 1px solid #CBD5E1;
+          background: #FFFFFF;
+          color: #475569;
+          font-size: 0.78rem;
+          font-weight: 600;
+          cursor: pointer;
+        }
+
+        :global(.cp-backup-link-btn) {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          text-decoration: none;
+          height: 40px;
+          padding: 0 14px;
+          border-radius: 12px;
+          white-space: nowrap;
+        }
+
+        .cp-gc-notice {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          padding: 10px 14px;
+          border-radius: 12px;
+          font-size: 0.82rem;
+          font-weight: 600;
+        }
+
+        .cp-gc-notice.is-success {
+          background: #DCFCE7;
+          color: #166534;
+          border: 1px solid #86EFAC;
+        }
+
+        .cp-gc-notice.is-error {
+          background: #FFE4E6;
+          color: #9F1239;
+          border: 1px solid #FDA4AF;
+        }
+
+        .cp-gc-notice-close {
+          background: transparent;
+          border: none;
+          cursor: pointer;
+          color: inherit;
+          display: flex;
+          align-items: center;
+        }
+
+        :global(.cp-spin-ico) {
+          animation: cpSpinAnim 0.9s linear infinite;
+        }
+
+        @keyframes cpSpinAnim {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
+        }
+
+        :global([data-theme='dark']) .cp-gc-bar,
+        :global(.dark) .cp-gc-bar {
+          background: #0F172A;
+          border-color: rgba(148, 163, 184, 0.22);
+        }
+
+        :global([data-theme='dark']) .cp-gc-title,
+        :global(.dark) .cp-gc-title {
+          color: #F8FAFC;
+        }
+
+        :global([data-theme='dark']) .cp-gc-sub,
+        :global(.dark) .cp-gc-sub {
+          color: #94A3B8;
+        }
+
+        :global([data-theme='dark']) .cp-gc-btn-disconnect,
+        :global(.dark) .cp-gc-btn-disconnect {
+          background: #1E293B;
+          border-color: rgba(148, 163, 184, 0.28);
+          color: #E2E8F0;
+        }
+
+        @media (max-width: 480px) {
+          .cp-gc-bar {
+            padding: 12px;
+          }
+          .cp-gc-actions {
+            width: 100%;
+          }
+          .cp-gc-btn-connect,
+          .cp-gc-btn-sync,
+          .cp-gc-btn-disconnect {
+            flex: 1;
+            justify-content: center;
           }
         }
       `}</style>

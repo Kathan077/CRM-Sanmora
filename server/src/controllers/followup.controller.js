@@ -1,7 +1,7 @@
 const mongoose = require('mongoose');
 const Followup = require('../models/Followup.model');
 const User = require('../models/User.model');
-const { isDealDoneProtected } = require('../utils/dealProtection');
+const { isDealDoneProtected, hasRecordDealDone } = require('../utils/dealProtection');
 
 // Helper to determine if user is Super Admin / Main Admin
 const isUserAdmin = (user) => {
@@ -279,6 +279,9 @@ exports.createFollowup = async (req, res) => {
       if (followupData.advanceAmount !== undefined && Number(followupData.advanceAmount) >= 0) existing.advanceAmount = Number(followupData.advanceAmount) || 0;
       existing.status = isClosedLead ? 'No FollowUp' : (followupData.status || existing.status || 'Active');
       if (isClosedLead) existing.closingReason = (normSt.includes('done') || normSt.includes('won')) ? 'Deal Done (Won)' : 'Closed';
+      if (hasRecordDealDone(existing) || hasRecordDealDone(followupData)) {
+        existing.wasEverDealDone = true;
+      }
 
       await existing.save();
       const obj = existing.toObject();
@@ -288,6 +291,9 @@ exports.createFollowup = async (req, res) => {
       });
     }
 
+    if (hasRecordDealDone(followupData)) {
+      followupData.wasEverDealDone = true;
+    }
     const followup = await Followup.create(followupData);
     const obj = followup.toObject();
     const result = { ...obj, id: String(obj._id) };
@@ -329,7 +335,12 @@ exports.updateFollowup = async (req, res) => {
       });
     }
 
-    const updated = await Followup.findByIdAndUpdate(followup._id, req.body, {
+    const lockEverDealDone = hasRecordDealDone(followup) || hasRecordDealDone(req.body);
+    const updatePayload = lockEverDealDone
+      ? { ...req.body, wasEverDealDone: true }
+      : req.body;
+
+    const updated = await Followup.findByIdAndUpdate(followup._id, updatePayload, {
       new: true,
       runValidators: true
     });

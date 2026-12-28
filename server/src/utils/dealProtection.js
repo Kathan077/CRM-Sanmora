@@ -26,17 +26,31 @@ const isLedgerDealActive = (ledgerDoc) => {
   return cost > 0 || instCount > 0;
 };
 
+const hasRecordDealDone = (doc) => {
+  if (!doc) return false;
+  if (doc.wasEverDealDone === true) return true;
+  if (
+    isDealDoneStatus(doc.leadStatus, doc.closingReason) ||
+    isDealDoneStatus(doc.status, doc.closingReason) ||
+    Number(doc.dealAmount) > 0
+  ) {
+    return true;
+  }
+  if (Array.isArray(doc.history)) {
+    return doc.history.some(
+      (h) => h && (isDealDoneStatus(h.leadStatus, '') || Number(h.dealAmount) > 0)
+    );
+  }
+  return false;
+};
+
 /**
  * Checks whether a customer or follow-up record is protected from deletion
- * because it is marked Deal Done / Won or has an active Ledger (Khata) entry.
+ * because it is or was ever marked Deal Done / Won or has an active Ledger (Khata) entry.
  */
 const isDealDoneProtected = async ({ customer = null, followup = null } = {}) => {
   if (customer) {
-    if (
-      isDealDoneStatus(customer.status) ||
-      isDealDoneStatus(customer.leadStatus) ||
-      Number(customer.dealAmount) > 0
-    ) {
+    if (hasRecordDealDone(customer)) {
       return true;
     }
 
@@ -51,13 +65,9 @@ const isDealDoneProtected = async ({ customer = null, followup = null } = {}) =>
       const fupFilter = [{ leadId: custId }, { leadId: `lead-${custId}` }];
       if (isValidInq) fupFilter.push({ inquiryNo: rawInq });
 
-      const linkedFollowups = await Followup.find({ $or: fupFilter }, 'status leadStatus closingReason dealAmount').lean();
+      const linkedFollowups = await Followup.find({ $or: fupFilter }, 'status leadStatus closingReason dealAmount wasEverDealDone history').lean();
       for (const fup of linkedFollowups) {
-        if (
-          isDealDoneStatus(fup.leadStatus, fup.closingReason) ||
-          isDealDoneStatus(fup.status, fup.closingReason) ||
-          Number(fup.dealAmount) > 0
-        ) {
+        if (hasRecordDealDone(fup)) {
           return true;
         }
       }
@@ -65,11 +75,7 @@ const isDealDoneProtected = async ({ customer = null, followup = null } = {}) =>
   }
 
   if (followup) {
-    if (
-      isDealDoneStatus(followup.leadStatus, followup.closingReason) ||
-      isDealDoneStatus(followup.status, followup.closingReason) ||
-      Number(followup.dealAmount) > 0
-    ) {
+    if (hasRecordDealDone(followup)) {
       return true;
     }
 
@@ -82,20 +88,14 @@ const isDealDoneProtected = async ({ customer = null, followup = null } = {}) =>
       if (isLedgerDealActive(ledgerDoc)) return true;
 
       const linkedCust = await Customer.findById(rawLeadId).lean().catch(() => null);
-      if (
-        linkedCust &&
-        (isDealDoneStatus(linkedCust.status) || isDealDoneStatus(linkedCust.leadStatus) || Number(linkedCust.dealAmount) > 0)
-      ) {
+      if (hasRecordDealDone(linkedCust)) {
         return true;
       }
     }
 
     if (isValidInq) {
       const linkedCustByInq = await Customer.findOne({ inquiryNo: rawInq }).lean();
-      if (
-        linkedCustByInq &&
-        (isDealDoneStatus(linkedCustByInq.status) || isDealDoneStatus(linkedCustByInq.leadStatus) || Number(linkedCustByInq.dealAmount) > 0)
-      ) {
+      if (hasRecordDealDone(linkedCustByInq)) {
         return true;
       }
     }
@@ -106,6 +106,7 @@ const isDealDoneProtected = async ({ customer = null, followup = null } = {}) =>
 
 module.exports = {
   isDealDoneStatus,
+  hasRecordDealDone,
   isDealDoneProtected
 };
 

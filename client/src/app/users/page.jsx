@@ -34,6 +34,8 @@ import {
   LogIn,
   LogOut,
   Activity,
+  Fingerprint,
+  IndianRupee,
   AlertCircle,
   Calendar,
   ChevronDown,
@@ -512,6 +514,22 @@ export default function UsersPage() {
                           <Shield size={12} />
                           <span>{u.role?.name || 'Staff Member'}</span>
                         </span>
+                        {u.biometricId && (
+                          <span className="ucard-custom-pill" title={`Mapped Biometric ID: ${u.biometricId}`}>
+                            <Fingerprint size={11} />
+                            <span>Bio ID: {u.biometricId}</span>
+                          </span>
+                        )}
+                        {isAdminUser(currentUser) && Number(u.monthlySalary) > 0 && (
+                          <span
+                            className="ucard-custom-pill"
+                            style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#059669', borderColor: 'rgba(16, 185, 129, 0.28)' }}
+                            title="Monthly Payroll (Admin Only)"
+                          >
+                            <IndianRupee size={11} />
+                            <span>₹{Number(u.monthlySalary).toLocaleString('en-IN')}/mo</span>
+                          </span>
+                        )}
                         {u.customPermissions && u.customPermissions.length > 0 && (
                           <span className="ucard-custom-pill" title={`${u.customPermissions.length} Direct Custom Permission Overrides`}>
                             <Key size={11} />
@@ -597,6 +615,16 @@ export default function UsersPage() {
                             <span className="badge badge-purple">
                               <Shield size={12} /> {u.role?.name || 'Default Role'}
                             </span>
+                            {u.biometricId && (
+                              <span className="badge" style={{ marginTop: '4px', background: 'rgba(14, 165, 233, 0.12)', color: '#0284C7', border: '1px solid rgba(14, 165, 233, 0.25)' }}>
+                                <Fingerprint size={11} /> Bio ID: {u.biometricId}
+                              </span>
+                            )}
+                            {isAdminUser(currentUser) && Number(u.monthlySalary) > 0 && (
+                              <span className="badge" style={{ marginTop: '4px', background: 'rgba(16, 185, 129, 0.12)', color: '#059669', border: '1px solid rgba(16, 185, 129, 0.28)' }}>
+                                <IndianRupee size={11} /> ₹{Number(u.monthlySalary).toLocaleString('en-IN')}/mo
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td>

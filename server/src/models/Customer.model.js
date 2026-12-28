@@ -89,6 +89,10 @@ const customerSchema = new mongoose.Schema(
       type: Number,
       default: 0
     },
+    wasEverDealDone: {
+      type: Boolean,
+      default: false
+    },
     assignedTo: {
       type: String,
       default: 'Staff'
@@ -132,7 +136,15 @@ const customerSchema = new mongoose.Schema(
     transferSplit: {
       type: mongoose.Schema.Types.Mixed,
       default: null
-    }
+    },
+    googleContactMappings: [
+      {
+        userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+        resourceName: { type: String, required: true },
+        etag: { type: String, default: '' },
+        syncedAt: { type: Date, default: Date.now }
+      }
+    ]
   },
   {
     timestamps: true

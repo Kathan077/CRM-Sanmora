@@ -141,6 +141,7 @@ const requireSuperAdmin = (req, res, next) => {
 };
 
 module.exports = {
+  isAdminUser,
   hasPermission,
   hasAnyPermission,
   canViewAttendanceCalendar,

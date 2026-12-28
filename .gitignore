@@ -32,3 +32,7 @@ client/.vercel
 # OS Files
 .DS_Store
 Thumbs.db
+
+# Biometric Connector Runtime State
+biometric-connector/sync-state.json
+biometric-connector/sync-state.json.tmp

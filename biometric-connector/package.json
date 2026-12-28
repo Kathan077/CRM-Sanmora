@@ -1,0 +1,17 @@
+{
+  "name": "sanmora-biometric-connector",
+  "version": "1.0.0",
+  "description": "Lightweight office LAN connector that reads ZKTeco K45 Pro/ID punches via K45-Node and securely pushes deltas to CRM Sanmora over HTTPS.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node src/connector.mjs",
+    "sync:once": "node src/connector.mjs --once",
+    "audit": "node src/punchAudit.mjs",
+    "test": "node --test src/connector.test.mjs"
+  }
+}
+

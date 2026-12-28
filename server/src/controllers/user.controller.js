@@ -2,7 +2,10 @@ const mongoose = require('mongoose');
 const User = require('../models/User.model');
 const Role = require('../models/Role.model');
 const UserSessionLog = require('../models/UserSessionLog.model');
+const AttendancePunch = require('../models/AttendancePunch.model');
+const { recalculateDailySummaries } = require('../services/biometricCalculator.service');
 const { ALL_PERMISSIONS } = require('../constants/permissions');
+const { isAdminUser } = require('../middleware/rbac.middleware');
 const { invalidateUserAuthCache } = require('../middleware/auth.middleware');
 const { invalidateCustomerHierarchyCache } = require('./customer.controller');
 const { invalidateFollowupHierarchyCache } = require('./followup.controller');
@@ -39,8 +42,9 @@ const getAllUsers = async (req, res) => {
     const limit = parseInt(qLimit, 10);
     const hasPagination = !isNaN(page) && !isNaN(limit) && page > 0 && limit > 0;
 
+    const selectCols = isAdminUser(req.user) ? '-password' : '-password -monthlySalary -attendanceOverrides';
     let queryExec = User.find(query)
-      .select('-password')
+      .select(selectCols)
       .populate('role')
       .populate('reportingTo', '_id name email department designation')
       .sort({ createdAt: -1 });
@@ -86,8 +90,9 @@ const getAllUsers = async (req, res) => {
  */
 const getUserById = async (req, res) => {
   try {
+    const selectCols = isAdminUser(req.user) ? '-password' : '-password -monthlySalary -attendanceOverrides';
     const user = await User.findById(req.params.id)
-      .select('-password')
+      .select(selectCols)
       .populate('role')
       .populate('reportingTo', '_id name email department designation')
       .lean();
@@ -139,7 +144,10 @@ const createUser = async (req, res) => {
       department,
       designation,
       customPermissions,
-      reportingTo
+      reportingTo,
+      biometricId,
+      biometricDeviceId,
+      monthlySalary
     } = req.body;
 
     if (!name || !email || !password || !roleId) {
@@ -182,6 +190,22 @@ const createUser = async (req, res) => {
       ? reportingTo
       : null;
 
+    const cleanBioId = biometricId !== undefined && biometricId !== null ? String(biometricId).trim() : '';
+    const bioDeviceId = String(biometricDeviceId || 'k45-main').trim();
+    if (cleanBioId) {
+      const dupBio = await User.findOne({
+        companyKey: 'default',
+        biometricDeviceId: bioDeviceId,
+        biometricId: cleanBioId
+      }).lean();
+      if (dupBio) {
+        return res.status(409).json({
+          success: false,
+          message: `Biometric ID '${cleanBioId}' is already assigned to '${dupBio.name}'.`
+        });
+      }
+    }
+
     const user = await User.create({
       name: name.trim(),
       email: email.toLowerCase().trim(),
@@ -190,17 +214,39 @@ const createUser = async (req, res) => {
       phone: phone ? phone.trim() : '',
       department: department ? department.trim() : 'Sales',
       designation: designation ? designation.trim() : 'Executive',
+      biometricId: cleanBioId || null,
+      biometricDeviceId: bioDeviceId,
+      monthlySalary: isAdminUser(req.user) ? Math.max(0, Number(monthlySalary) || 0) : 0,
       customPermissions: validCustomPermissions,
       deniedPermissions: validDeniedPermissions,
       reportingTo: validReportingTo,
       isActive: true
     });
 
+    if (cleanBioId) {
+      await AttendancePunch.updateMany(
+        { companyKey: 'default', deviceId: bioDeviceId, deviceUserId: cleanBioId },
+        { $set: { employee: user._id } }
+      );
+      const dates = await AttendancePunch.distinct('localDateStr', { companyKey: 'default', employee: user._id });
+      if (dates.length > 0) {
+        await recalculateDailySummaries({
+          companyKey: 'default',
+          employeeDatePairs: dates.map((dateStr) => ({
+            employeeId: String(user._id),
+            dateStr,
+            biometricId: cleanBioId
+          }))
+        });
+      }
+    }
+
     invalidateCustomerHierarchyCache();
     invalidateFollowupHierarchyCache();
 
+    const popSelect = isAdminUser(req.user) ? '-password' : '-password -monthlySalary -attendanceOverrides';
     const populatedUser = await User.findById(user._id)
-      .select('-password')
+      .select(popSelect)
       .populate('role')
       .populate('reportingTo', '_id name email department designation')
       .lean();
@@ -235,7 +281,10 @@ const updateUser = async (req, res) => {
       designation,
       customPermissions,
       deniedPermissions,
-      reportingTo
+      reportingTo,
+      biometricId,
+      biometricDeviceId,
+      monthlySalary
     } = req.body;
 
     const user = await User.findById(req.params.id);
@@ -270,10 +319,38 @@ const updateUser = async (req, res) => {
     if (phone !== undefined) user.phone = phone.trim();
     if (department) user.department = department.trim();
     if (designation) user.designation = designation.trim();
+    if (isAdminUser(req.user) && monthlySalary !== undefined) {
+      const parsedSalary = Number(monthlySalary);
+      user.monthlySalary = Number.isFinite(parsedSalary) && parsedSalary >= 0 ? parsedSalary : 0;
+    }
     if (reportingTo !== undefined) {
       user.reportingTo = (reportingTo && mongoose.Types.ObjectId.isValid(reportingTo))
         ? reportingTo
         : null;
+    }
+    let backfillBioId = '';
+    const bioDeviceId = String(biometricDeviceId || user.biometricDeviceId || 'k45-main').trim();
+    if (biometricId !== undefined) {
+      const cleanBio = biometricId !== null ? String(biometricId).trim() : '';
+      if (cleanBio) {
+        const dupBio = await User.findOne({
+          _id: { $ne: user._id },
+          companyKey: user.companyKey || 'default',
+          biometricDeviceId: bioDeviceId,
+          biometricId: cleanBio
+        }).lean();
+        if (dupBio) {
+          return res.status(409).json({
+            success: false,
+            message: `Biometric ID '${cleanBio}' is already assigned to '${dupBio.name}'.`
+          });
+        }
+        user.biometricId = cleanBio;
+        user.biometricDeviceId = bioDeviceId;
+        backfillBioId = cleanBio;
+      } else {
+        user.biometricId = null;
+      }
     }
     if (customPermissions !== undefined) {
       user.customPermissions = (customPermissions || []).filter((p) =>
@@ -287,12 +364,30 @@ const updateUser = async (req, res) => {
     }
 
     await user.save();
+    if (backfillBioId) {
+      await AttendancePunch.updateMany(
+        { companyKey: user.companyKey || 'default', deviceId: bioDeviceId, deviceUserId: backfillBioId },
+        { $set: { employee: user._id } }
+      );
+      const dates = await AttendancePunch.distinct('localDateStr', { companyKey: user.companyKey || 'default', employee: user._id });
+      if (dates.length > 0) {
+        await recalculateDailySummaries({
+          companyKey: user.companyKey || 'default',
+          employeeDatePairs: dates.map((dateStr) => ({
+            employeeId: String(user._id),
+            dateStr,
+            biometricId: backfillBioId
+          }))
+        });
+      }
+    }
     invalidateUserAuthCache(user._id);
     invalidateCustomerHierarchyCache();
     invalidateFollowupHierarchyCache();
 
+    const updSelect = isAdminUser(req.user) ? '-password' : '-password -monthlySalary -attendanceOverrides';
     const updatedUser = await User.findById(user._id)
-      .select('-password')
+      .select(updSelect)
       .populate('role')
       .populate('reportingTo', '_id name email department designation')
       .lean();
@@ -342,6 +437,23 @@ const toggleUserStatus = async (req, res) => {
 
     user.isActive = !user.isActive;
     await user.save();
+    if (backfillBioId) {
+      await AttendancePunch.updateMany(
+        { companyKey: user.companyKey || 'default', deviceId: bioDeviceId, deviceUserId: backfillBioId },
+        { $set: { employee: user._id } }
+      );
+      const dates = await AttendancePunch.distinct('localDateStr', { companyKey: user.companyKey || 'default', employee: user._id });
+      if (dates.length > 0) {
+        await recalculateDailySummaries({
+          companyKey: user.companyKey || 'default',
+          employeeDatePairs: dates.map((dateStr) => ({
+            employeeId: String(user._id),
+            dateStr,
+            biometricId: backfillBioId
+          }))
+        });
+      }
+    }
     invalidateUserAuthCache(user._id);
     invalidateCustomerHierarchyCache();
     invalidateFollowupHierarchyCache();
@@ -412,7 +524,7 @@ const deleteUser = async (req, res) => {
 const getStaffDirectory = async (req, res) => {
   try {
     const users = await User.find({ isActive: true })
-      .select('_id name email department designation role reportingTo')
+      .select('_id name email department designation biometricId biometricDeviceId role reportingTo')
       .populate('role', '_id name isSystem')
       .populate('reportingTo', '_id name email department designation')
       .sort({ name: 1 })

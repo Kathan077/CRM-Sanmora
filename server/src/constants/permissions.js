@@ -47,6 +47,12 @@ const CRM_MODULES = [
     icon: 'Activity'
   },
   {
+    id: 'attendance',
+    name: 'Biometric Attendance',
+    subtitle: 'Biometric punches, working hours & reports',
+    icon: 'Fingerprint'
+  },
+  {
     id: 'announcements',
     name: 'Announcements & News',
     subtitle: 'Company-wide announcements & broadcasts',
