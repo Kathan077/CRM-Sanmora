@@ -33,13 +33,38 @@ const customerSchema = new mongoose.Schema(
       type: String,
       trim: true
     },
+    alternateContact: {
+      type: String,
+      trim: true,
+      default: ''
+    },
     email: {
       type: String,
       trim: true,
       lowercase: true,
       default: ''
     },
+    industry: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    leadSource: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    leadDate: {
+      type: String,
+      trim: true,
+      default: ''
+    },
     address: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    country: {
       type: String,
       trim: true,
       default: ''
@@ -54,7 +79,42 @@ const customerSchema = new mongoose.Schema(
       trim: true,
       default: ''
     },
+    area: {
+      type: String,
+      trim: true,
+      default: ''
+    },
     pincode: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    disqualifiedReason: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    disqualifiedRemarks: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    followupNotes: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    nextFollowupDate: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    preferredTime: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    followupType: {
       type: String,
       trim: true,
       default: ''

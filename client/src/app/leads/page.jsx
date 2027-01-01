@@ -279,6 +279,7 @@ export default function LeadsPage() {
 
       {/* --- ADD LEAD MODAL --- */}
       <LeadCustomerModal
+        key={showAddModal ? 'leads-create-open' : 'leads-create-closed'}
         isOpen={showAddModal}
         onClose={() => setShowAddModal(false)}
         onSubmit={(payload) => {

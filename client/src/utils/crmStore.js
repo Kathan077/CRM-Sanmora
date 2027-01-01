@@ -602,7 +602,7 @@ export const updateLead = (leadId, updatedData) => {
     if (l.id === leadId || l._id === leadId) {
       const lockEver = Boolean(l.wasEverDealDone || updatedData.wasEverDealDone || isDealDoneRecord(l) || isDealDoneRecord(updatedData));
       effectiveUpdatePayload = lockEver ? { ...updatedData, wasEverDealDone: true } : updatedData;
-      targetLead = { ...l, ...effectiveUpdatePayload };
+      targetLead = { ...l, ...effectiveUpdatePayload, _isEditUpdate: true };
       return targetLead;
     }
     return l;
@@ -1149,17 +1149,17 @@ export const createOrUpdateFollowupThreadFromLead = (lead, currentUser = null, i
       ...existing,
       customerName: lead.customerName || lead.contactPerson || existing.customerName,
       phone: lead.phone || lead.primaryContact || existing.phone,
-      company: lead.company || lead.companyName || existing.company,
-      email: lead.email || existing.email,
+      company: lead.company !== undefined ? lead.company : (lead.companyName !== undefined ? lead.companyName : existing.company),
+      email: lead.email !== undefined ? lead.email : existing.email,
       assignedTo: lead.assignedTo || existing.assignedTo,
       assignedToId: lead.assignedToId || existing.assignedToId,
-      followupType: lead.followupType || existing.followupType || 'Telephonic',
-      nextFollowupDate: lead.nextFollowupDate || existing.nextFollowupDate || todayStr,
-      preferredTime: lead.preferredTime || existing.preferredTime || '',
+      followupType: lead.followupType !== undefined ? lead.followupType : (existing.followupType || 'Telephonic'),
+      nextFollowupDate: lead.nextFollowupDate !== undefined ? lead.nextFollowupDate : (existing.nextFollowupDate || todayStr),
+      preferredTime: lead.preferredTime !== undefined ? lead.preferredTime : (existing.preferredTime || ''),
       notes: hasExplicitNewNotes ? lead.followupNotes : existing.notes,
       leadStatus: effectiveLeadStatus,
       status: isCold ? 'No FollowUp' : (existing.status || 'Active'),
-      closingReason: isCold ? 'Closed' : (existing.closingReason || '—'),
+      closingReason: isCold ? (lead.disqualifiedReason || existing.closingReason || 'Closed') : (existing.closingReason || '—'),
       wasEverDealDone: Boolean(existing.wasEverDealDone || lead.wasEverDealDone || effectiveLeadStatus === 'Deal Done' || isDealDoneRecord(existing) || isDealDoneRecord(lead)),
       history: history
     };
@@ -1224,7 +1224,7 @@ export const createOrUpdateFollowupThreadFromLead = (lead, currentUser = null, i
     followupService.updateFollowup(mongoFupId, targetThread).then(res => {
       if (res && res.success) syncCrmStoreWithBackendApi(null, true);
     }).catch(e => console.warn('[MongoDB Followup Update Error]:', e.message));
-  } else if (!isFromSaveLead) {
+  } else if (!isFromSaveLead && !lead._isEditUpdate) {
     followupService.createFollowup(targetThread).then(res => {
       if (res && res.success) syncCrmStoreWithBackendApi(null, true);
     }).catch(e => console.warn('[MongoDB Followup Create Error]:', e.message));

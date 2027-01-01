@@ -17,7 +17,7 @@ import {
   CheckCircle, CheckCircle2, Sparkles, Filter, RefreshCw, X, Hash, MapPin,
   TrendingUp, Flame, Snowflake, Target, ChevronRight, UserCheck, ChevronDown, Check,
   ShieldCheck, LayoutGrid, List, Globe, ExternalLink,
-  Calendar, Clock, Tag, FileText, RotateCcw, ArrowRightLeft, Smartphone, FileSpreadsheet
+  Calendar, Clock, Tag, FileText, RotateCcw, ArrowRightLeft, Smartphone, FileSpreadsheet, Eye, Briefcase
 } from 'lucide-react';
 
 // Get Initials for Avatar
@@ -188,6 +188,7 @@ const CustomerCard = React.memo(function CustomerCard({
   onFlip,
   onToggleNote,
   onOpenNoteModal,
+  onView,
   onEdit,
   onDelete,
   onManageFollowup,
@@ -281,6 +282,15 @@ const CustomerCard = React.memo(function CustomerCard({
             >
               <Sparkles size={13} className="cp-fup-btn-sparkle" />
               <span>Followup Details</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onView(c); }}
+              className="cp-card-btn cp-card-view"
+              title="View Complete Customer Profile & All Details"
+            >
+              <Eye size={14} />
+              <span>View</span>
             </button>
             {canTransfer && (
               <button
@@ -456,6 +466,7 @@ const CustomerTableRow = React.memo(function CustomerTableRow({
   canTransfer,
   isProtectedDeal,
   isSelected,
+  onView,
   onEdit,
   onDelete,
   onTransfer,
@@ -538,6 +549,14 @@ const CustomerTableRow = React.memo(function CustomerTableRow({
       {/* ACTIONS */}
       <td>
         <div className="cp-actions">
+          <button
+            onClick={() => onView(c)}
+            className="cp-act-btn cp-view-btn"
+            title="View All Customer Details"
+            type="button"
+          >
+            <Eye size={15} />
+          </button>
           {canTransfer && (
             <button
               onClick={() => onTransfer(c)}
@@ -608,6 +627,7 @@ export default function CustomersPage() {
   // Modal states
   const [showModal, setShowModal]         = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
+  const [viewingCustomer, setViewingCustomer] = useState(null);
 
   // Manage External FollowUp Modal state
   const [showManageFupModal, setShowManageFupModal] = useState(false);
@@ -886,7 +906,7 @@ export default function CustomersPage() {
 
   const handleCreateOrUpdateSubmit = useCallback((payload) => {
     if (editingCustomer) {
-      updateLead(editingCustomer.id, payload);
+      updateLead(editingCustomer.id || editingCustomer._id, payload);
     } else {
       saveLead(payload, user);
     }
@@ -951,10 +971,60 @@ export default function CustomersPage() {
     setShowModal(true);
   }, []);
 
+  const enrichCustomerRecord = useCallback((customer) => {
+    if (!customer) return null;
+    const fup = getMatchingFollowupForCustomer(customer);
+    const ledgerAcc = ledgerAccountsMap[String(customer.id)] || (customer._id ? ledgerAccountsMap[String(customer._id)] : null);
+    const isDeal = checkProtectedDeal(customer, fup);
+    const instList = Array.isArray(ledgerAcc?.instalments) ? ledgerAcc.instalments : [];
+    const totalPaidFromLedger = instList.reduce((acc, row) => acc + (Number(row?.amount) || 0), 0);
+    const totalDealAmt = Number(customer.dealAmount || customer.leadValue || ledgerAcc?.agreedProjectCost || 0);
+    const paidAmt = totalPaidFromLedger > 0 ? totalPaidFromLedger : Number(customer.advanceAmount || 0);
+
+    return {
+      ...customer,
+      followupNotes: customer.followupNotes || fup?.notes || customer.requirementDetails || '',
+      nextFollowupDate: customer.nextFollowupDate || fup?.nextFollowupDate || '',
+      preferredTime: customer.preferredTime || fup?.preferredTime || '',
+      followupType: customer.followupType || fup?.followupType || '',
+      disqualifiedReason:
+        customer.disqualifiedReason ||
+        (fup?.closingReason && fup.closingReason !== '—' ? fup.closingReason : ''),
+      dealAmount: totalDealAmt || '',
+      advanceAmount:
+        customer.advanceAmount ||
+        (instList[0]?.amount ? instList[0].amount : '') ||
+        '',
+      _viewLedgerSummary: isDeal ? {
+        totalDealAmount: totalDealAmt,
+        paidAmount: paidAmt,
+        balanceAmount: Math.max(0, totalDealAmt - paidAmt),
+        instalmentsCount: instList.length,
+        projectName: ledgerAcc?.projectName || ''
+      } : null,
+      _viewFollowupHistory: Array.isArray(fup?.history) ? fup.history : [],
+      wasEverDealDone: Boolean(customer.wasEverDealDone || isDeal),
+      leadStatus: isDeal
+        ? 'Deal Done'
+        : (customer.leadStatus ||
+            (customer.status && String(customer.status).toLowerCase() !== 'active' ? customer.status : '') ||
+            fup?.leadStatus ||
+            '')
+    };
+  }, [getMatchingFollowupForCustomer, ledgerAccountsMap, checkProtectedDeal]);
+
   const openEditModal = useCallback((customer) => {
-    setEditingCustomer(customer);
+    const enriched = enrichCustomerRecord(customer);
+    if (!enriched) return;
+    setEditingCustomer(enriched);
     setShowModal(true);
-  }, []);
+  }, [enrichCustomerRecord]);
+
+  const openViewModal = useCallback((customer) => {
+    const enriched = enrichCustomerRecord(customer);
+    if (!enriched) return;
+    setViewingCustomer(enriched);
+  }, [enrichCustomerRecord]);
 
   // ── DEEP LINK NOTIFICATION & SPECIFIC LEAD/CUSTOMER REDIRECT HANDLER ──
   useEffect(() => {
@@ -1299,6 +1369,7 @@ export default function CustomersPage() {
                     onFlip={toggleFlip}
                     onToggleNote={toggleNoteExpand}
                     onOpenNoteModal={setNoteModalData}
+                    onView={openViewModal}
                     onEdit={openEditModal}
                     onDelete={handleDelete}
                     onManageFollowup={openManageFollowup}
@@ -1396,6 +1467,7 @@ export default function CustomersPage() {
                         canTransfer={canEdit || true}
                         isProtectedDeal={isProtectedDeal}
                         isSelected={selectedLeadIds.has(String(c.id))}
+                        onView={openViewModal}
                         onEdit={openEditModal}
                         onDelete={handleDelete}
                         onTransfer={openTransferModal}
@@ -1419,6 +1491,7 @@ export default function CustomersPage() {
 
       {/* LEAD & CUSTOMER MODAL */}
       <LeadCustomerModal
+        key={editingCustomer ? `edit-${editingCustomer.id || editingCustomer._id || editingCustomer.inquiryNo || 'row'}` : (showModal ? 'create-new' : 'closed')}
         isOpen={showModal}
         onClose={() => {
           setShowModal(false);
@@ -1463,6 +1536,308 @@ export default function CustomersPage() {
         currentUser={user}
         onTransferConfirm={handleTransferConfirm}
       />
+
+      {/* FULL CUSTOMER PROFILE VIEW MODAL (READ-ONLY) */}
+      {viewingCustomer && (() => {
+        const vc = viewingCustomer;
+        const vStatus = getStatusBadge(vc.leadStatus || vc.status);
+        const VStatusIcon = vStatus.icon;
+        const vDisplayName = vc.customerName || vc.contactPerson || vc.name || 'Unnamed Client';
+        const vDisplayCompany = vc.companyName || vc.company || '—';
+        const vPrimaryPhone = vc.primaryContact || vc.phone || '';
+        const vAltPhone = vc.alternateContact || '';
+        const vLeadDate = vc.leadDate || (vc.createdAt ? String(vc.createdAt).slice(0, 10) : '');
+        const vNextFup = vc.nextFollowupDate && vc.nextFollowupDate !== '—' ? vc.nextFollowupDate : '';
+        const isColdLead = String(vc.leadStatus || vc.status || '').toLowerCase() === 'cold';
+        const vHistory = Array.isArray(vc._viewFollowupHistory) ? vc._viewFollowupHistory : [];
+        const vLedger = vc._viewLedgerSummary;
+
+        return (
+          <div className="cp-view-backdrop" onClick={() => setViewingCustomer(null)}>
+            <div className="cp-view-modal" onClick={(e) => e.stopPropagation()}>
+              {/* Modal Header */}
+              <div className="cp-view-hdr">
+                <div className="cp-view-hdr-left">
+                  <div className="cp-view-avatar">
+                    {getInitials(vDisplayCompany !== '—' ? vDisplayCompany : vDisplayName)}
+                  </div>
+                  <div className="cp-view-hdr-info">
+                    <div className="cp-view-badges">
+                      <span className="cp-view-tag"><Eye size={11} /> FULL DETAILS</span>
+                      <span className={`cp-status-badge ${vStatus.cls}`}>
+                        <VStatusIcon size={12} />
+                        <span>{vStatus.label}</span>
+                      </span>
+                      <span className="cp-inquiry-pill">{vc.inquiryNo || '—'}</span>
+                    </div>
+                    <h2 className="cp-view-title">{vDisplayCompany !== '—' ? vDisplayCompany : vDisplayName}</h2>
+                    <p className="cp-view-sub">
+                      <User size={13} /> {vDisplayName}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="cp-view-close"
+                  onClick={() => setViewingCustomer(null)}
+                  title="Close Details"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Scrollable Details Grid */}
+              <div className="cp-view-body">
+                <div className="cp-view-grid">
+                  {/* Section 1: Opportunity & Ownership */}
+                  <div className="cp-view-sec">
+                    <div className="cp-view-sec-hdr">
+                      <Tag size={14} />
+                      <span>Opportunity &amp; Ownership</span>
+                    </div>
+                    <div className="cp-view-kv-grid">
+                      <div className="cp-view-kv">
+                        <span>Inquiry / Lead No</span>
+                        <strong>{vc.inquiryNo || '—'}</strong>
+                      </div>
+                      <div className="cp-view-kv">
+                        <span>Created Date</span>
+                        <strong>{vLeadDate ? formatDateDMY(vLeadDate) : '—'}</strong>
+                      </div>
+                      <div className="cp-view-kv">
+                        <span>Assigned Employee</span>
+                        <strong>{vc.assignedTo || '—'}</strong>
+                      </div>
+                      <div className="cp-view-kv">
+                        <span>Created By</span>
+                        <strong>{vc.createdBy || '—'}</strong>
+                      </div>
+                      <div className="cp-view-kv">
+                        <span>Lead Source</span>
+                        <strong>{vc.leadSource || '—'}</strong>
+                      </div>
+                      <div className="cp-view-kv">
+                        <span>Industry Domain</span>
+                        <strong>{vc.industry || '—'}</strong>
+                      </div>
+                      {vc.isTransferredLead && vc.transferredFrom && (
+                        <div className="cp-view-kv is-full">
+                          <span>Transferred From</span>
+                          <strong>{vc.transferredFrom}</strong>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Section 2: Contact & Organization */}
+                  <div className="cp-view-sec">
+                    <div className="cp-view-sec-hdr">
+                      <Phone size={14} />
+                      <span>Contact &amp; Organization</span>
+                    </div>
+                    <div className="cp-view-kv-grid">
+                      <div className="cp-view-kv">
+                        <span>Contact Person</span>
+                        <strong>{vDisplayName}</strong>
+                      </div>
+                      <div className="cp-view-kv">
+                        <span>Company Name</span>
+                        <strong>{vDisplayCompany}</strong>
+                      </div>
+                      <div className="cp-view-kv">
+                        <span>Primary Phone</span>
+                        <strong>
+                          {vPrimaryPhone ? (
+                            <a href={`tel:${vPrimaryPhone}`} className="cp-view-link">{vPrimaryPhone}</a>
+                          ) : '—'}
+                        </strong>
+                      </div>
+                      <div className="cp-view-kv">
+                        <span>Alternate Phone</span>
+                        <strong>
+                          {vAltPhone ? (
+                            <a href={`tel:${vAltPhone}`} className="cp-view-link">{vAltPhone}</a>
+                          ) : '—'}
+                        </strong>
+                      </div>
+                      <div className="cp-view-kv is-full">
+                        <span>Email Address</span>
+                        <strong>
+                          {vc.email ? (
+                            <a href={`mailto:${vc.email}`} className="cp-view-link">{vc.email}</a>
+                          ) : '—'}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 3: Location & Address */}
+                  <div className="cp-view-sec">
+                    <div className="cp-view-sec-hdr">
+                      <MapPin size={14} />
+                      <span>Location &amp; Address</span>
+                    </div>
+                    <div className="cp-view-kv-grid">
+                      <div className="cp-view-kv is-full">
+                        <span>Street Address</span>
+                        <strong>{vc.address || '—'}</strong>
+                      </div>
+                      <div className="cp-view-kv">
+                        <span>Area</span>
+                        <strong>{vc.area || '—'}</strong>
+                      </div>
+                      <div className="cp-view-kv">
+                        <span>City</span>
+                        <strong>{vc.city || '—'}</strong>
+                      </div>
+                      <div className="cp-view-kv">
+                        <span>State</span>
+                        <strong>{vc.state || '—'}</strong>
+                      </div>
+                      <div className="cp-view-kv">
+                        <span>Country</span>
+                        <strong>{vc.country || '—'}</strong>
+                      </div>
+                      <div className="cp-view-kv">
+                        <span>Pincode</span>
+                        <strong>{vc.pincode || '—'}</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Section 4: Follow-Up / Deal / Disqualification Details */}
+                  <div className="cp-view-sec">
+                    <div className="cp-view-sec-hdr">
+                      <Calendar size={14} />
+                      <span>
+                        {vLedger
+                          ? 'Deal Done & Khata Summary'
+                          : isColdLead
+                            ? 'Disqualification Details'
+                            : 'Follow-Up & Requirements'}
+                      </span>
+                    </div>
+
+                    {vLedger && (
+                      <div className="cp-view-deal-strip">
+                        <div className="cp-view-deal-stat">
+                          <span>Total Deal</span>
+                          <strong>₹{Number(vLedger.totalDealAmount || 0).toLocaleString('en-IN')}</strong>
+                        </div>
+                        <div className="cp-view-deal-stat is-paid">
+                          <span>Paid / Advance</span>
+                          <strong>₹{Number(vLedger.paidAmount || 0).toLocaleString('en-IN')}</strong>
+                        </div>
+                        <div className="cp-view-deal-stat is-bal">
+                          <span>Balance</span>
+                          <strong>₹{Number(vLedger.balanceAmount || 0).toLocaleString('en-IN')}</strong>
+                        </div>
+                      </div>
+                    )}
+
+                    {isColdLead ? (
+                      <div className="cp-view-kv-grid">
+                        <div className="cp-view-kv is-full">
+                          <span>Disqualification Reason</span>
+                          <strong>{vc.disqualifiedReason || '—'}</strong>
+                        </div>
+                        <div className="cp-view-kv is-full">
+                          <span>Remarks</span>
+                          <strong>{vc.disqualifiedRemarks || vc.followupNotes || '—'}</strong>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="cp-view-kv-grid">
+                        <div className="cp-view-kv">
+                          <span>Next Follow-Up Date</span>
+                          <strong>{vNextFup ? formatDateDMY(vNextFup) : '—'}</strong>
+                        </div>
+                        <div className="cp-view-kv">
+                          <span>Preferred Time</span>
+                          <strong>{vc.preferredTime || '—'}</strong>
+                        </div>
+                        <div className="cp-view-kv">
+                          <span>Channel</span>
+                          <strong>{vc.followupType || '—'}</strong>
+                        </div>
+                        <div className="cp-view-kv is-full">
+                          <span>Notes / Requirement Details</span>
+                          <p className="cp-view-notes-box">{vc.followupNotes || vc.requirementDetails || vc.productInquiry || '—'}</p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Recent Follow-Up Timeline */}
+                {vHistory.length > 0 && (
+                  <div className="cp-view-sec cp-view-history-sec">
+                    <div className="cp-view-sec-hdr">
+                      <Clock size={14} />
+                      <span>Interaction Timeline ({vHistory.length})</span>
+                    </div>
+                    <div className="cp-view-hist-list">
+                      {vHistory.slice(0, 6).map((h, idx) => (
+                        <div key={h.id || idx} className="cp-view-hist-item">
+                          <div className="cp-view-hist-meta">
+                            <span className="cp-view-hist-date">
+                              {h.followupDate ? formatDateDMY(h.followupDate) : '—'}
+                            </span>
+                            <span className="cp-view-hist-type">{h.followupType || 'Note'}</span>
+                            {(h.createdBy || h.assignedTo) && (
+                              <span className="cp-view-hist-by">by {h.createdBy || h.assignedTo}</span>
+                            )}
+                          </div>
+                          <p className="cp-view-hist-txt">{h.notes || '—'}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Modal Footer */}
+              <div className="cp-view-ftr">
+                <button
+                  type="button"
+                  className="cp-view-btn-secondary"
+                  onClick={() => {
+                    const target = vc;
+                    setViewingCustomer(null);
+                    openManageFollowup(target);
+                  }}
+                >
+                  <Sparkles size={14} />
+                  <span>Followup Timeline</span>
+                </button>
+                <div className="cp-view-ftr-right">
+                  {canEdit && (
+                    <button
+                      type="button"
+                      className="cp-view-btn-edit"
+                      onClick={() => {
+                        const target = vc;
+                        setViewingCustomer(null);
+                        openEditModal(target);
+                      }}
+                    >
+                      <Edit size={14} />
+                      <span>Edit Customer</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="cp-view-btn-close"
+                    onClick={() => setViewingCustomer(null)}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ══ FLOATING BULK ACTION BAR ════════════════════════════ */}
       {selectedLeadIds.size > 0 && (

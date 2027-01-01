@@ -50,6 +50,130 @@ function ValidationIcons({ state }) {
   return null;
 }
 
+function toDateOnly(val) {
+  if (!val) return '';
+  const str = String(val).trim();
+  if (!str || str === '—' || str === '-' || str.toLowerCase() === 'n/a') return '';
+  if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+  const parsed = new Date(str);
+  if (!Number.isNaN(parsed.getTime())) return parsed.toISOString().split('T')[0];
+  return '';
+}
+
+function normalizePhoneDigits(val) {
+  if (!val) return '';
+  const digits = String(val).replace(/\D/g, '');
+  if (!digits) return '';
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+function resolveLeadStatusKey(raw, isDealDone) {
+  if (isDealDone) return 'Deal Done';
+  const low = String(raw || '').trim().toLowerCase();
+  if (low === 'cold' || low === 'warm' || low === 'hot' || low === 'prospect') return low;
+  if (low.includes('deal') || low === 'won') return 'Deal Done';
+  return 'warm';
+}
+
+function buildInitialFormState({
+  initialData,
+  isDealDone,
+  todayStr,
+  defaultAssignedId,
+  selectEmployees
+}) {
+  if (initialData) {
+    const savedRawId =
+      initialData.assignedToId && typeof initialData.assignedToId === 'object'
+        ? String(initialData.assignedToId._id || initialData.assignedToId.id || '')
+        : String(initialData.assignedToId || '').trim();
+    const savedAssignedName = String(initialData.assignedTo || '').trim().toLowerCase();
+    const savedAssignedUser = String(initialData.assignedToUsername || '').trim().toLowerCase();
+
+    const matchedEmp =
+      (savedRawId && selectEmployees.find((e) => String(e._id || e.id) === savedRawId)) ||
+      (savedAssignedName && selectEmployees.find((e) => String(e.name || e.username || '').trim().toLowerCase() === savedAssignedName)) ||
+      (savedAssignedUser && selectEmployees.find((e) => String(e.username || '').trim().toLowerCase() === savedAssignedUser));
+
+    const resolvedAssignedId = matchedEmp
+      ? String(matchedEmp._id || matchedEmp.id)
+      : (savedRawId || (initialData.assignedTo ? `__preserved__:${initialData.assignedTo}` : defaultAssignedId));
+
+    const rawStatusCandidate =
+      initialData.leadStatus ||
+      (initialData.status && String(initialData.status).toLowerCase() !== 'active' ? initialData.status : '');
+
+    const rawCompany =
+      initialData.companyName !== undefined && initialData.companyName !== ''
+        ? initialData.companyName
+        : (initialData.company ?? '');
+
+    return {
+      inquiryNo: initialData.inquiryNo ?? '',
+      leadDate: toDateOnly(initialData.leadDate) || toDateOnly(initialData.createdAt) || '',
+      contactPerson: initialData.contactPerson || initialData.customerName || initialData.name || '',
+      companyName: rawCompany,
+      email: initialData.email ?? '',
+      primaryContact: normalizePhoneDigits(initialData.primaryContact || initialData.phone),
+      alternateContact: normalizePhoneDigits(initialData.alternateContact),
+      industry: initialData.industry ?? '',
+      leadSource: initialData.leadSource ?? '',
+      address: initialData.address ?? '',
+      country: initialData.country ?? '',
+      state: initialData.state ?? '',
+      city: initialData.city ?? '',
+      area: initialData.area ?? '',
+      pincode: initialData.pincode ?? '',
+      leadStatus: resolveLeadStatusKey(rawStatusCandidate, isDealDone),
+      assignedToId: resolvedAssignedId,
+      disqualifiedReason:
+        initialData.disqualifiedReason ||
+        (initialData.closingReason && initialData.closingReason !== '—' ? initialData.closingReason : ''),
+      disqualifiedRemarks: initialData.disqualifiedRemarks ?? '',
+      followupNotes: initialData.followupNotes ?? initialData.notes ?? initialData.requirementDetails ?? '',
+      nextFollowupDate: toDateOnly(initialData.nextFollowupDate),
+      preferredTime: initialData.preferredTime ?? '',
+      followupType: initialData.followupType ?? '',
+      dealAmount:
+        initialData.dealAmount !== undefined && initialData.dealAmount !== null && initialData.dealAmount !== 0
+          ? initialData.dealAmount
+          : (initialData.leadValue || ''),
+      advanceAmount:
+        initialData.advanceAmount !== undefined && initialData.advanceAmount !== null && initialData.advanceAmount !== 0
+          ? initialData.advanceAmount
+          : ''
+    };
+  }
+
+  return {
+    inquiryNo: getNextInquiryNo(),
+    leadDate: todayStr,
+    contactPerson: '',
+    companyName: '',
+    email: '',
+    primaryContact: '',
+    alternateContact: '',
+    industry: '',
+    leadSource: 'TeleCaller',
+    address: '',
+    country: 'India',
+    state: 'Gujarat',
+    city: 'Ahmedabad',
+    area: 'SG Highway',
+    pincode: '380054',
+    leadStatus: isDealDone ? 'Deal Done' : 'warm',
+    assignedToId: defaultAssignedId,
+    disqualifiedReason: '',
+    disqualifiedRemarks: '',
+    followupNotes: '',
+    nextFollowupDate: todayStr,
+    preferredTime: '14:00',
+    followupType: 'Telephonic',
+    dealAmount: '',
+    advanceAmount: ''
+  };
+}
+
 export default function LeadCustomerModal({
   isOpen, onClose, onSubmit, employees = [], initialData = null, isEdit = false, currentUser = null,
   isDealDoneMode = false
@@ -80,35 +204,26 @@ export default function LeadCustomerModal({
 
   const defaultAssignedId = initialData?.assignedToId || (currentUserOption ? String(currentUserOption._id || currentUserOption.id) : currentUserId);
 
+  const isEditing = Boolean(isEdit || initialData);
+  const effectiveDealDoneMode = Boolean(
+    isDealDoneMode ||
+    (initialData && (
+      initialData.wasEverDealDone ||
+      String(initialData.leadStatus || '').toLowerCase().includes('deal') ||
+      String(initialData.status || '').toLowerCase().includes('deal') ||
+      String(initialData.leadStatus || '').toLowerCase() === 'won'
+    ))
+  );
+
   const dealSplit = initialData ? getDealRevenueSplit(initialData) : null;
 
-  const [formData, setFormData] = useState({
-    inquiryNo:        initialData?.inquiryNo        || getNextInquiryNo(),
-    leadDate:         todayStr,
-    contactPerson:    initialData?.customerName     || initialData?.contactPerson    || '',
-    companyName:      initialData?.company          || initialData?.companyName       || '',
-    email:            initialData?.email            || '',
-    primaryContact:   initialData?.phone            || initialData?.primaryContact   || '',
-    alternateContact: initialData?.alternateContact || '',
-    industry:         initialData?.industry         || '',
-    leadSource:       initialData?.leadSource       || 'TeleCaller',
-    address:          initialData?.address          || '',
-    country:          initialData?.country          || 'India',
-    state:            initialData?.state            || 'Gujarat',
-    city:             initialData?.city             || 'Ahmedabad',
-    area:             initialData?.area             || 'SG Highway',
-    pincode:          initialData?.pincode          || '380054',
-    leadStatus:       isDealDoneMode ? 'Deal Done' : (initialData?.status || 'warm'),
-    assignedToId:     initialData?.assignedToId     || defaultAssignedId,
-    disqualifiedReason:  initialData?.disqualifiedReason  || '',
-    disqualifiedRemarks: initialData?.disqualifiedRemarks || '',
-    followupNotes:       initialData?.followupNotes       || '',
-    nextFollowupDate:    initialData?.nextFollowupDate    || todayStr,
-    preferredTime:       initialData?.preferredTime       || '14:00',
-    followupType:        initialData?.followupType        || 'Telephonic',
-    dealAmount:          initialData?.dealAmount          || initialData?.leadValue || '',
-    advanceAmount:       initialData?.advanceAmount       || '',
-  });
+  const [formData, setFormData] = useState(() => buildInitialFormState({
+    initialData,
+    isDealDone: effectiveDealDoneMode,
+    todayStr,
+    defaultAssignedId,
+    selectEmployees
+  }));
 
   const [touched,         setTouched]         = useState({});
   const [errors,          setErrors]          = useState({});
@@ -122,63 +237,15 @@ export default function LeadCustomerModal({
     if (isOpen) {
       setSubmitAttempted(false);
       setTouched({});
-      if (initialData) {
-        setFormData({
-          inquiryNo:        initialData.inquiryNo        || getNextInquiryNo(),
-          leadDate:         initialData.leadDate         || todayStr,
-          contactPerson:    initialData.customerName     || initialData.contactPerson    || '',
-          companyName:      initialData.company          || initialData.companyName       || '',
-          email:            initialData.email            || '',
-          primaryContact:   initialData.phone            || initialData.primaryContact   || '',
-          alternateContact: initialData.alternateContact || '',
-          industry:         initialData.industry         || '',
-          leadSource:       initialData.leadSource       || 'TeleCaller',
-          address:          initialData.address          || '',
-          country:          initialData.country          || 'India',
-          state:            initialData.state            || 'Gujarat',
-          city:             initialData.city             || 'Ahmedabad',
-          area:             initialData.area             || 'SG Highway',
-          pincode:          initialData.pincode          || '380054',
-          leadStatus:       isDealDoneMode ? 'Deal Done' : (initialData.status || initialData.leadStatus || 'warm'),
-          assignedToId:     initialData.assignedToId     || defaultAssignedId,
-          disqualifiedReason:  initialData.disqualifiedReason  || '',
-          disqualifiedRemarks: initialData.disqualifiedRemarks || '',
-          followupNotes:       initialData.followupNotes       || '',
-          nextFollowupDate:    initialData.nextFollowupDate    || todayStr,
-          preferredTime:       initialData.preferredTime       || '14:00',
-          followupType:        initialData.followupType        || 'Telephonic',
-          dealAmount:          initialData.dealAmount          || initialData.leadValue || '',
-          advanceAmount:       initialData.advanceAmount       || '',
-        });
-      } else {
-        setFormData({
-          inquiryNo:        getNextInquiryNo(),
-          leadDate:         todayStr,
-          contactPerson:    '',
-          companyName:      '',
-          email:            '',
-          primaryContact:   '',
-          alternateContact: '',
-          industry:         '',
-          leadSource:       'TeleCaller',
-          address:          '',
-          country:          'India',
-          state:            'Gujarat',
-          city:             'Ahmedabad',
-          area:             'SG Highway',
-          pincode:          '380054',
-          leadStatus:       isDealDoneMode ? 'Deal Done' : 'warm',
-          assignedToId:     defaultAssignedId,
-          disqualifiedReason:  '',
-          disqualifiedRemarks: '',
-          followupNotes:       '',
-          nextFollowupDate:    todayStr,
-          preferredTime:       '14:00',
-          followupType:        'Telephonic',
-          dealAmount:          '',
-          advanceAmount:       '',
-        });
+      setFormData(buildInitialFormState({
+        initialData,
+        isDealDone: effectiveDealDoneMode,
+        todayStr,
+        defaultAssignedId,
+        selectEmployees
+      }));
 
+      if (!initialData) {
         customerService.getNextInquiryNumber().then(res => {
           if (res && res.success && res.inquiryNo) {
             setFormData(prev => ({ ...prev, inquiryNo: res.inquiryNo }));
@@ -186,16 +253,16 @@ export default function LeadCustomerModal({
         }).catch(() => {});
       }
     }
-  }, [isOpen, initialData, currentUser]);
+  }, [isOpen, initialData, currentUser, effectiveDealDoneMode]);
 
   useEffect(() => {
-    setErrors(validateForm(formData));
-  }, [formData]);
+    setErrors(validateForm(formData, touched));
+  }, [formData, touched]);
 
   if (!isOpen) return null;
 
   /* ─── VALIDATION ──────────────────────────────────────────── */
-  function validateForm(d) {
+  function validateForm(d, touchedFields = {}) {
     const errs = {};
     const today = new Date().toISOString().split('T')[0];
 
@@ -225,17 +292,28 @@ export default function LeadCustomerModal({
       }
     }
 
-    const needsFollowup = !isDealDoneMode && ['warm','hot','prospect'].includes(d.leadStatus);
+    const needsFollowup = !effectiveDealDoneMode && ['warm','hot','prospect'].includes(d.leadStatus);
     if (needsFollowup) {
-      if (!d.followupNotes?.trim())                       errs.followupNotes = 'Follow-up notes are required';
-      else if (d.followupNotes.trim().length < 5)         errs.followupNotes = 'Notes must be at least 5 characters';
-      if (!d.nextFollowupDate)                            errs.nextFollowupDate = 'Follow-up date is required';
-      else if (d.nextFollowupDate < today)                errs.nextFollowupDate = 'Date cannot be in the past';
+      if (!isEditing) {
+        if (!d.followupNotes?.trim())                     errs.followupNotes = 'Follow-up notes are required';
+        else if (d.followupNotes.trim().length < 5)       errs.followupNotes = 'Notes must be at least 5 characters';
+        if (!d.nextFollowupDate)                          errs.nextFollowupDate = 'Follow-up date is required';
+        else if (d.nextFollowupDate < today)              errs.nextFollowupDate = 'Date cannot be in the past';
+      } else {
+        if (d.followupNotes?.trim() && d.followupNotes.trim().length < 5) {
+          errs.followupNotes = 'Notes must be at least 5 characters';
+        }
+        if (touchedFields.nextFollowupDate && d.nextFollowupDate && d.nextFollowupDate < today) {
+          errs.nextFollowupDate = 'Date cannot be in the past';
+        }
+      }
     }
 
-    if (!isDealDoneMode && d.leadStatus === 'cold' && !d.disqualifiedReason) errs.disqualifiedReason = 'Please select a disqualification reason';
+    if (!effectiveDealDoneMode && d.leadStatus === 'cold' && !isEditing && !d.disqualifiedReason) {
+      errs.disqualifiedReason = 'Please select a disqualification reason';
+    }
 
-    if (isDealDoneMode) {
+    if (effectiveDealDoneMode) {
       const dAmt = Number(d.dealAmount || 0);
       const aAmt = Number(d.advanceAmount || 0);
       if (d.dealAmount !== '' && (isNaN(dAmt) || dAmt < 0)) {
@@ -392,7 +470,7 @@ export default function LeadCustomerModal({
 
   const handleBlur = field => setTouched(p => ({ ...p, [field]: true }));
 
-  const isFollowupRequired = !isDealDoneMode && ['warm','hot','prospect'].includes(formData.leadStatus);
+  const isFollowupRequired = !effectiveDealDoneMode && ['warm','hot','prospect'].includes(formData.leadStatus);
   const totalErrors        = Object.keys(errors).length;
 
   const fstate = field => {
@@ -405,26 +483,44 @@ export default function LeadCustomerModal({
   const handleSubmit = e => {
     e.preventDefault();
     setSubmitAttempted(true);
-    const errs = validateForm(formData);
+    const errs = validateForm(formData, touched);
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
-    const assignedEmp = selectEmployees.find(emp => String(emp._id || emp.id) === String(formData.assignedToId));
-    const assignedName = assignedEmp ? (assignedEmp.name || assignedEmp.username) : currentUserName;
-    const assignedId   = assignedEmp ? String(assignedEmp._id || assignedEmp.id) : (currentUserId || String(formData.assignedToId || ''));
-    const assignedUsername = assignedEmp ? (assignedEmp.username || '') : (activeUser?.username || '');
+
+    const isPreservedCustomAssignee = String(formData.assignedToId || '').startsWith('__preserved__:');
+    const assignedEmp = !isPreservedCustomAssignee
+      ? selectEmployees.find(emp => String(emp._id || emp.id) === String(formData.assignedToId))
+      : null;
+
+    const assignedName = assignedEmp
+      ? (assignedEmp.name || assignedEmp.username)
+      : (isPreservedCustomAssignee
+          ? String(formData.assignedToId).slice('__preserved__:'.length)
+          : (isEditing && initialData?.assignedTo ? initialData.assignedTo : currentUserName));
+    const assignedId = assignedEmp
+      ? String(assignedEmp._id || assignedEmp.id)
+      : (isEditing ? (initialData?.assignedToId || '') : (currentUserId || String(formData.assignedToId || '')));
+    const assignedUsername = assignedEmp
+      ? (assignedEmp.username || '')
+      : (isEditing ? (initialData?.assignedToUsername || '') : (activeUser?.username || ''));
+
+    const resolvedCompany = formData.companyName.trim() || (isEditing ? '' : 'Individual Client');
 
     onSubmit({
       ...formData,
-      customerName:       formData.contactPerson,
-      company:            formData.companyName || 'Individual Client',
+      customerName:       formData.contactPerson.trim(),
+      contactPerson:      formData.contactPerson.trim(),
+      company:            resolvedCompany,
+      companyName:        resolvedCompany,
       phone:              formData.primaryContact,
       assignedTo:         assignedName,
       assignedToId:       assignedId,
       assignedToUsername: assignedUsername,
-      createdBy:          currentUserName,
-      createdById:        currentUserId,
-      status:             isDealDoneMode ? 'Deal Done' : formData.leadStatus,
-      leadStatus:         isDealDoneMode ? 'Deal Done' : formData.leadStatus,
+      createdBy:          isEditing ? (initialData?.createdBy || currentUserName) : currentUserName,
+      createdById:        isEditing ? (initialData?.createdById || currentUserId) : currentUserId,
+      status:             effectiveDealDoneMode ? 'Deal Done' : formData.leadStatus,
+      leadStatus:         effectiveDealDoneMode ? 'Deal Done' : formData.leadStatus,
+      wasEverDealDone:    Boolean(effectiveDealDoneMode || initialData?.wasEverDealDone),
     });
   };
 
@@ -478,6 +574,7 @@ export default function LeadCustomerModal({
             onChange={e => handleChange('country', e.target.value)}
             name="country"
           >
+            <option value="">-- Select Country --</option>
             {countryList.map(c => (
               <option key={c} value={c}>{c}</option>
             ))}
@@ -492,6 +589,7 @@ export default function LeadCustomerModal({
             onChange={e => handleChange('state', e.target.value)}
             name="state"
           >
+            <option value="">-- Select State --</option>
             {stateList.map(s => (
               <option key={s} value={s}>{s}</option>
             ))}
@@ -509,6 +607,7 @@ export default function LeadCustomerModal({
             onChange={e => handleChange('city', e.target.value)}
             name="city"
           >
+            <option value="">-- Select City --</option>
             {cityList.map(c => (
               <option key={c} value={c}>{c}</option>
             ))}
@@ -529,6 +628,7 @@ export default function LeadCustomerModal({
               onChange={e => handleChange('area', e.target.value)}
               name="area"
             >
+              <option value="">-- Select Area --</option>
               {areaList.map(a => (
                 <option key={a} value={a}>{a}</option>
               ))}
@@ -556,7 +656,7 @@ export default function LeadCustomerModal({
       <div className="lcm-ambient-orb orb-1" />
       <div className="lcm-ambient-orb orb-2" />
 
-      <div className={`lcm-card${isDealDoneMode ? ' is-deal-done-mode' : ''}`}>
+      <div className={`lcm-card${effectiveDealDoneMode ? ' is-deal-done-mode' : ''}`}>
 
         {/* ══ HEADER (CLEAN BRIGHT LIGHT MODE) ════════════════ */}
         <div className="lcm-header">
@@ -571,7 +671,7 @@ export default function LeadCustomerModal({
                 <span className="lcm-badge-pro">
                   <Sparkles size={11} className="lcm-badge-sparkle" /> SANMORA CRM
                 </span>
-                {isDealDoneMode ? (
+                {effectiveDealDoneMode ? (
                   <span
                     className="lcm-badge-status"
                     style={{
@@ -614,10 +714,12 @@ export default function LeadCustomerModal({
                 )}
               </div>
               <h2 className="lcm-hdr-title">
-                {isDealDoneMode ? 'Record Customer Account (Deal Done)' : isEdit ? 'Edit Customer Lead Profile' : 'Add New Customer Lead'}
+                {effectiveDealDoneMode
+                  ? (isEditing ? 'Edit Customer Account (Deal Done)' : 'Record Customer Account (Deal Done)')
+                  : isEditing ? 'Edit Customer Lead Profile' : 'Add New Customer Lead'}
               </h2>
               <p className="lcm-hdr-subtitle">
-                {isDealDoneMode ? 'Register customer details, contact info, and directly open active Khata ledger account.' : 'Configure customer details, location tags, and automated sales follow-up tasks.'}
+                {effectiveDealDoneMode ? 'Manage customer profile details linked with active Khata ledger account.' : 'Configure customer details, location tags, and automated sales follow-up tasks.'}
               </p>
             </div>
           </div>
@@ -805,6 +907,7 @@ export default function LeadCustomerModal({
                   onChange={e => handleChange('leadSource', e.target.value)}
                   name="leadSource"
                 >
+                  <option value="">-- Select Lead Source --</option>
                   <option value="TeleCaller">TeleCaller / Outbound Call</option>
                   <option value="Website Inquiry">Website Portal Inquiry</option>
                   <option value="Social Media">Social Media Campaign</option>
@@ -816,17 +919,17 @@ export default function LeadCustomerModal({
             </div>
 
             {/* LOCATION DETAILS */}
-            {!isDealDoneMode && renderLocationFields()}
+            {!effectiveDealDoneMode && renderLocationFields()}
           </div>
 
           {/* ── RIGHT PANEL ─────────────────────────────────── */}
           <div className="lcm-right">
 
             {/* LOCATION DETAILS (SHOWN IN RIGHT PANEL IN DEAL DONE MODE FOR PERFECT 50/50 BALANCE) */}
-            {isDealDoneMode && renderLocationFields()}
+            {effectiveDealDoneMode && renderLocationFields()}
 
             {/* LEAD STATUS */}
-            {!isDealDoneMode && (
+            {!effectiveDealDoneMode && (
               <>
                 <div className="lcm-sec-hdr">
                   <span className="lcm-sec-pill"><ShieldCheck size={14} /></span>
@@ -883,6 +986,16 @@ export default function LeadCustomerModal({
                     className="lcm-select lcm-select-has-badge" value={formData.assignedToId}
                     onChange={e => handleChange('assignedToId', e.target.value)}
                   >
+                    {isEditing && String(formData.assignedToId || '').startsWith('__preserved__:') && (
+                      <option value={formData.assignedToId}>
+                        {String(formData.assignedToId).slice('__preserved__:'.length)} (Saved Owner)
+                      </option>
+                    )}
+                    {isEditing && formData.assignedToId && !String(formData.assignedToId).startsWith('__preserved__:') && !selectEmployees.some(e => String(e._id || e.id) === String(formData.assignedToId)) && (
+                      <option value={formData.assignedToId}>
+                        {initialData?.assignedTo || 'Saved Owner'}
+                      </option>
+                    )}
                     {selectEmployees.map(emp => (
                       <option key={emp._id || emp.id} value={emp._id || emp.id}>
                         {emp.name} {String(emp._id || emp.id) === currentUserId ? '(You)' : ''} ({emp.role?.name || emp.role || 'Sales Representative'})
@@ -894,7 +1007,7 @@ export default function LeadCustomerModal({
             </div>
 
             {/* DEAL DONE KHATA CONFIRMATION BANNER + DEAL PRICING */}
-            {isDealDoneMode && (
+            {effectiveDealDoneMode && (
               <>
                 <div className="lcm-deal-done-banner">
                   <div className="lcm-dd-icon-box">
@@ -951,7 +1064,7 @@ export default function LeadCustomerModal({
             )}
 
             {/* DYNAMIC WORKFLOW CONTAINER */}
-            {!isDealDoneMode && (
+            {!effectiveDealDoneMode && (
               isFollowupRequired ? (
                 <div className="lcm-followup-box">
                   <div className="lcm-followup-hdr">
@@ -967,11 +1080,11 @@ export default function LeadCustomerModal({
                     <label className="lcm-label">
                       <span className="lcm-label-icon" style={{color:'#2563EB'}}><FileText size={13} /></span>
                       <span className="lcm-label-text">FOLLOW-UP NOTES</span>
-                      <span className="lcm-label-req">*</span>
+                      {!isEditing && <span className="lcm-label-req">*</span>}
                     </label>
                     <div className={`lcm-input-wrap ${fstate('followupNotes')}`}>
                       <textarea
-                        rows={3} required className="lcm-textarea"
+                        rows={3} required={!isEditing} className="lcm-textarea"
                         placeholder="Enter customer requirement summary, discussion points..."
                         value={formData.followupNotes}
                         onChange={e => handleChange('followupNotes', e.target.value)}
@@ -985,12 +1098,12 @@ export default function LeadCustomerModal({
 
                   {/* NEXT FOLLOWUP & TIME */}
                   <div className="lcm-grid-2">
-                    <FieldGroup id="nextFollowupDate" label="REMINDER DATE" req icon={Calendar} state={fstate('nextFollowupDate')} error={errors.nextFollowupDate}>
+                    <FieldGroup id="nextFollowupDate" label="REMINDER DATE" req={!isEditing} icon={Calendar} state={fstate('nextFollowupDate')} error={errors.nextFollowupDate}>
                       <div className="lcm-ico-badge"><Calendar size={14} /></div>
                       <DateInputDMY
                         id="nextFollowupDate"
-                        required
-                        min={todayStr}
+                        required={!isEditing}
+                        min={isEditing ? undefined : todayStr}
                         className="lcm-input lcm-input-has-badge lcm-picker-input"
                         value={formData.nextFollowupDate}
                         onChange={e => handleChange('nextFollowupDate', e.target.value)}
@@ -1007,7 +1120,7 @@ export default function LeadCustomerModal({
                         <input
                           type="time"
                           className="lcm-input lcm-input-has-badge lcm-time-input-clean"
-                          value={formData.preferredTime || '14:00'}
+                          value={formData.preferredTime || ''}
                           onChange={e => handleChange('preferredTime', e.target.value)}
                         />
                       </div>
@@ -1082,16 +1195,16 @@ export default function LeadCustomerModal({
             <div className="lcm-footer">
               <button
                 type="submit"
-                className={`lcm-btn-submit ${isDealDoneMode || isFollowupRequired ? 'btn-emerald' : 'btn-cyan'}`}
+                className={`lcm-btn-submit ${effectiveDealDoneMode || isFollowupRequired ? 'btn-emerald' : 'btn-cyan'}`}
               >
                 <div className="lcm-btn-content">
                   <CheckCircle size={18} className="lcm-btn-icon" />
                   <span>
-                    {isDealDoneMode
-                      ? 'Record Customer & Open Khata'
+                    {effectiveDealDoneMode
+                      ? (isEditing ? 'Update Customer Account' : 'Record Customer & Open Khata')
                       : isFollowupRequired
-                      ? isEdit ? 'Update Lead & Follow-Up' : 'Save Lead & Schedule Follow-Up'
-                      : isEdit ? 'Update Lead Profile'       : 'Save Disqualified Lead Record'}
+                      ? isEditing ? 'Update Lead & Follow-Up' : 'Save Lead & Schedule Follow-Up'
+                      : isEditing ? 'Update Lead Profile'       : 'Save Disqualified Lead Record'}
                   </span>
                   <ArrowRight size={16} className="lcm-btn-arrow" />
                 </div>

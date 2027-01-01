@@ -330,10 +330,8 @@ if (isDirectRun) {
   }
 
   console.log(`[Sanmora Biometric Connector v${CONNECTOR_VERSION}] Active -> Device ${cfg.ip}:${cfg.port} => ${cfg.crmApiUrl}`);
-  await executePoll('auto');
 
-  // Heartbeat loop (detects manual "Sync Now" clicks in CRM UI within ~15s)
-  setInterval(async () => {
+  const sendHeartbeat = async () => {
     try {
       const hb = await signedApiFetch(cfg.crmApiUrl, '/attendance/connector/heartbeat', {
         method: 'POST',
@@ -356,7 +354,13 @@ if (isDirectRun) {
     } catch {
       // Transient CRM network outage
     }
-  }, cfg.heartbeatIntervalMs);
+  };
+
+  // Start heartbeat immediately & independently so CRM always sees connector status even if K45 TCP poll is slow
+  sendHeartbeat();
+  setInterval(sendHeartbeat, cfg.heartbeatIntervalMs);
+
+  await executePoll('auto');
 
   // Scheduled sync loop with backoff protection
   const scheduleNext = () => {

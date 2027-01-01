@@ -36,3 +36,5 @@ Thumbs.db
 # Biometric Connector Runtime State
 biometric-connector/sync-state.json
 biometric-connector/sync-state.json.tmp
+biometric-connector/connector.pid
+biometric-connector/connector.log

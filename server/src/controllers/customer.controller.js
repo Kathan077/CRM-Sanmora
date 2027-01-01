@@ -419,25 +419,39 @@ exports.updateCustomer = async (req, res) => {
     }
 
     const lockEverDealDone = hasRecordDealDone(customer) || hasRecordDealDone(req.body);
-    const updatePayload = lockEverDealDone
-      ? { ...req.body, wasEverDealDone: true }
-      : req.body;
+    const updatePayload = { ...req.body };
+    // Never overwrite original creator metadata during an edit when already recorded
+    if (customer.createdById || customer.createdBy) {
+      delete updatePayload.createdBy;
+      delete updatePayload.createdById;
+    }
+    if (lockEverDealDone) {
+      updatePayload.wasEverDealDone = true;
+    }
 
     customer = await Customer.findByIdAndUpdate(id, updatePayload, {
       new: true,
       runValidators: true
     });
 
-    // Also keep core customer profile fields synced to existing Followup document
+    // Also keep core customer profile fields synced to existing Followup document without dropping blanks or creating duplicates
     try {
       const updateFields = {};
-      if (req.body.customerName) updateFields.customerName = req.body.customerName;
-      if (req.body.company || req.body.companyName) updateFields.company = req.body.company || req.body.companyName;
-      if (req.body.phone || req.body.primaryContact) updateFields.phone = req.body.phone || req.body.primaryContact;
-      if (req.body.email) updateFields.email = req.body.email;
-      if (req.body.assignedTo) updateFields.assignedTo = req.body.assignedTo;
-      if (req.body.assignedToId) updateFields.assignedToId = req.body.assignedToId;
-      if (req.body.leadStatus) updateFields.leadStatus = req.body.leadStatus;
+      if (req.body.customerName !== undefined) updateFields.customerName = req.body.customerName;
+      if (req.body.company !== undefined || req.body.companyName !== undefined) {
+        updateFields.company = req.body.company ?? req.body.companyName ?? '';
+      }
+      if (req.body.phone !== undefined || req.body.primaryContact !== undefined) {
+        updateFields.phone = req.body.phone ?? req.body.primaryContact ?? '';
+      }
+      if (req.body.email !== undefined) updateFields.email = req.body.email;
+      if (req.body.assignedTo !== undefined) updateFields.assignedTo = req.body.assignedTo;
+      if (req.body.assignedToId !== undefined) updateFields.assignedToId = req.body.assignedToId;
+      if (req.body.leadStatus !== undefined) updateFields.leadStatus = req.body.leadStatus;
+      if (req.body.followupNotes !== undefined) updateFields.notes = req.body.followupNotes;
+      if (req.body.nextFollowupDate !== undefined) updateFields.nextFollowupDate = req.body.nextFollowupDate;
+      if (req.body.preferredTime !== undefined) updateFields.preferredTime = req.body.preferredTime;
+      if (req.body.followupType !== undefined) updateFields.followupType = req.body.followupType;
       if (lockEverDealDone) updateFields.wasEverDealDone = true;
 
       if (Object.keys(updateFields).length > 0) {

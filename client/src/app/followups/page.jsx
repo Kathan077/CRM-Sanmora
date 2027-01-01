@@ -71,6 +71,51 @@ import {
 } from 'lucide-react';
 
 /* ══════════════════════════════════════════════════════════════════════
+   SHARED LEAD STATUS RESOLVER (IDENTICAL ACROSS TABLE BADGES & FILTERS)
+   ══════════════════════════════════════════════════════════════════════ */
+function resolveFollowupLeadStatus(f) {
+  if (!f) return 'warm';
+  const rawStatus = String(f.status || '').toLowerCase().trim();
+  const rawLeadStatus = String(
+    f.leadStatus ||
+    (Array.isArray(f.history) && f.history[0] && f.history[0].leadStatus) ||
+    ''
+  ).toLowerCase().trim();
+  const rawNotes = String(f.notes || '').toLowerCase();
+
+  if (
+    f.wasEverDealDone ||
+    rawLeadStatus.includes('deal done') ||
+    rawLeadStatus === 'deal_done' ||
+    rawLeadStatus === 'dealdone' ||
+    rawLeadStatus === 'won' ||
+    rawStatus === 'won' ||
+    /deal\s*(closed|done|won)/i.test(rawNotes)
+  ) {
+    return 'deal done';
+  }
+
+  if (
+    rawLeadStatus.includes('cancel') ||
+    rawLeadStatus === 'lost' ||
+    rawStatus === 'lost' ||
+    /deal\s*(cancelled|lost)/i.test(rawNotes)
+  ) {
+    return 'deal cancelled';
+  }
+
+  if (rawLeadStatus.includes('cold') || /cold\s*lead/i.test(rawNotes)) {
+    return 'cold';
+  }
+
+  if (rawLeadStatus.includes('hot')) return 'hot';
+  if (rawLeadStatus.includes('prospect')) return 'prospect';
+  if (rawLeadStatus.includes('warm') || rawLeadStatus.includes('process')) return 'warm';
+
+  return 'warm';
+}
+
+/* ══════════════════════════════════════════════════════════════════════
    MEMOIZED FOLLOWUP TABLE ROW - ZERO RE-RENDER LAG FOR 100,000+ ITEMS
    ══════════════════════════════════════════════════════════════════════ */
 const FollowUpTableRow = React.memo(function FollowUpTableRow({
@@ -91,11 +136,10 @@ const FollowUpTableRow = React.memo(function FollowUpTableRow({
         .slice(0, 2)
     : 'C';
 
-  const rawStatus = String(f.status || '').toLowerCase();
-  const rawLeadStatus = String(f.leadStatus || '').toLowerCase();
-  const isWon = rawLeadStatus === 'deal done' || rawLeadStatus === 'won' || rawStatus === 'won' || /deal\s*(closed|done|won)/i.test(f.notes || '');
-  const isLost = rawLeadStatus === 'deal cancelled' || rawLeadStatus === 'lost' || rawStatus === 'lost' || /deal\s*(cancelled|lost)/i.test(f.notes || '');
-  const isCold = rawLeadStatus.includes('cold') || /cold\s*lead/i.test(f.notes || '');
+  const resolvedLeadBucket = resolveFollowupLeadStatus(f);
+  const isWon = resolvedLeadBucket === 'deal done';
+  const isLost = resolvedLeadBucket === 'deal cancelled';
+  const isCold = resolvedLeadBucket === 'cold';
 
   const eff = resolveEffectiveAssignee(f, todayStr);
   const historyCount = Array.isArray(f.history) && f.history.length > 0 ? f.history.length : (f.followupDate ? 1 : 0);
@@ -598,22 +642,36 @@ export default function FollowupsPage() {
     // Filter followups according to User Role & Manager Hierarchy
     const scopedData = filterByRole(rawData, user, effectiveEmployees);
 
-    // Build fast lookup map of leads to enrich company name if missing in followups
+    // Build fast lookup map of leads to enrich missing company/Deal-Done flags without mutating saved statuses
     const allLeads = getStoredLeads();
     const leadsMap = new Map();
+    const leadMetaMap = new Map();
     for (const l of allLeads) {
       const comp = (l.company || l.companyName || '').trim();
-      if (!comp || comp === 'Enterprise Account') continue;
-      if (l.id) leadsMap.set(String(l.id), comp);
-      if (l._id) leadsMap.set(String(l._id), comp);
+      const validComp = comp && comp !== 'Enterprise Account' ? comp : '';
+      const meta = {
+        company: validComp,
+        leadStatus: l.leadStatus || (l.status && String(l.status).toLowerCase() !== 'active' ? l.status : ''),
+        wasEverDealDone: Boolean(l.wasEverDealDone || isDealDoneProtectedRecord(l))
+      };
+      if (l.id) {
+        if (validComp) leadsMap.set(String(l.id), validComp);
+        leadMetaMap.set(String(l.id), meta);
+      }
+      if (l._id) {
+        if (validComp) leadsMap.set(String(l._id), validComp);
+        leadMetaMap.set(String(l._id), meta);
+      }
       const cleanLeadInq = String(l.inquiryNo || '').trim().toLowerCase();
       if (cleanLeadInq && cleanLeadInq !== '#inq-0000' && cleanLeadInq !== 'inq-0000') {
-        leadsMap.set(`inq_${cleanLeadInq}`, comp);
+        if (validComp) leadsMap.set(`inq_${cleanLeadInq}`, validComp);
+        leadMetaMap.set(`inq_${cleanLeadInq}`, meta);
       }
       const cleanLeadPhone = String(l.phone || l.primaryContact || '').replace(/\D/g, '');
       const cleanCust = String(l.customerName || l.contactPerson || l.name || '').trim().toLowerCase();
       if (cleanLeadPhone && cleanLeadPhone.length === 10 && cleanCust) {
-        leadsMap.set(`ph_${cleanLeadPhone}_${cleanCust}`, comp);
+        if (validComp) leadsMap.set(`ph_${cleanLeadPhone}_${cleanCust}`, validComp);
+        leadMetaMap.set(`ph_${cleanLeadPhone}_${cleanCust}`, meta);
       }
     }
 
@@ -694,20 +752,35 @@ export default function FollowupsPage() {
            f.company ||
            '');
 
+      const matchedLeadMeta =
+        (cleanLeadId && leadMetaMap.get(cleanLeadId)) ||
+        (cleanId && leadMetaMap.get(cleanId)) ||
+        (rawInq && leadMetaMap.get(`inq_${rawInq}`)) ||
+        (cleanPhone && cleanCust && leadMetaMap.get(`ph_${cleanPhone}_${cleanCust}`)) ||
+        null;
+
+      const effectiveLeadStatus = f.leadStatus || matchedLeadMeta?.leadStatus || '';
+      const effectiveDealDone = Boolean(f.wasEverDealDone || matchedLeadMeta?.wasEverDealDone);
+      const resolvedBucket = resolveFollowupLeadStatus({
+        ...f,
+        leadStatus: effectiveLeadStatus,
+        wasEverDealDone: effectiveDealDone
+      });
+
       const isClosed = (
         rawStatus === 'no followup' ||
         rawStatus === 'closed' ||
         rawStatus === 'completed' ||
-        rawLeadStatus.includes('cold') ||
-        rawLeadStatus.includes('cancel') ||
-        rawLeadStatus.includes('done') ||
-        rawNotes.includes('deal done') ||
-        rawNotes.includes('deal cancelled') ||
-        rawNotes.includes('cold lead')
+        resolvedBucket === 'cold' ||
+        resolvedBucket === 'deal done' ||
+        resolvedBucket === 'deal cancelled'
       );
 
       return {
         ...f,
+        leadStatus: effectiveLeadStatus,
+        wasEverDealDone: effectiveDealDone,
+        _resolvedLeadBucket: resolvedBucket,
         company: resolvedCompany,
         _isClosed: isClosed,
         _searchIndex: [
@@ -831,76 +904,66 @@ export default function FollowupsPage() {
 
   const searchDeferred = useDeferredValue(search);
 
-  // Set of dates that have active follow-ups scheduled (Single-pass O(N))
-  const scheduledDatesSet = useMemo(() => {
-    const dates = new Set();
-    for (let i = 0; i < followups.length; i++) {
-      const f = followups[i];
-      if (f.status === 'Active') {
-        const d = f.nextFollowupDate || f.followupDate;
-        if (d && d !== '—') {
-          dates.add(d);
-        }
-      }
-    }
-    return dates;
-  }, [followups]);
-
-  const selectedDateFollowups = useMemo(() => {
-    if (!selectedDateStr) return [];
-    const res = [];
-    for (let i = 0; i < followups.length; i++) {
-      const f = followups[i];
-      if (f.nextFollowupDate === selectedDateStr || f.followupDate === selectedDateStr) {
-        res.push(f);
-      }
-    }
-    return res;
-  }, [followups, selectedDateStr]);
-
-  const formatSelectedDateHeader = (dateStr) => {
-    if (!dateStr) return '';
-    const d = new Date(dateStr + 'T00:00:00');
-    if (isNaN(d.getTime())) return dateStr;
-    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    return `${days[d.getDay()]}, ${d.getDate()} ${months[d.getMonth()]}, ${d.getFullYear()}`;
-  };
-
   const isFollowupClosed = useCallback((f) => {
-    const rawStatus = String(f.status || '').toLowerCase();
-    const rawLeadStatus = String(f.leadStatus || '').toLowerCase();
-    const rawNotes = String(f.notes || '').toLowerCase();
+    const rawStatus = String(f.status || '').toLowerCase().trim();
+    const resolvedBucket = f._resolvedLeadBucket || resolveFollowupLeadStatus(f);
 
     return (
       rawStatus === 'no followup' ||
       rawStatus === 'closed' ||
       rawStatus === 'completed' ||
-      rawLeadStatus.includes('cold') ||
-      rawLeadStatus.includes('cancel') ||
-      rawLeadStatus.includes('done') ||
-      rawNotes.includes('deal done') ||
-      rawNotes.includes('deal cancelled') ||
-      rawNotes.includes('cold lead')
+      resolvedBucket === 'cold' ||
+      resolvedBucket === 'deal done' ||
+      resolvedBucket === 'deal cancelled'
     );
   }, []);
 
-  // Single-pass ultra-optimized filter & counts computation (O(N) vs O(6N))
-  const { counts, filteredFollowups } = useMemo(() => {
+  // Single-pass base filter (Search + Type + Executive + Lead Status) -> drives KPI cards, tab counts, Calendar & Table
+  const { baseFilteredFollowups, counts, filteredFollowups } = useMemo(() => {
     let allCount = 0;
     let todayCount = 0;
     let missedCount = 0;
     let upcomingCount = 0;
     let closedCount = 0;
+    const baseFiltered = [];
     const filtered = [];
 
     const q = searchDeferred ? searchDeferred.toLowerCase().trim() : '';
-    const typeFilter = selectedType;
+    const typeFilter = selectedType !== 'all' ? String(selectedType).trim().toLowerCase() : 'all';
     const execFilter = selectedExecutive !== 'all' ? selectedExecutive.toLowerCase() : 'all';
-    const statusFilter = selectedStatusFilter !== 'all' ? selectedStatusFilter.toLowerCase() : 'all';
+    const statusFilter = selectedStatusFilter !== 'all' ? selectedStatusFilter.toLowerCase().trim() : 'all';
 
     for (let i = 0; i < followups.length; i++) {
       const f = followups[i];
+
+      // Search Filter
+      if (q) {
+        const match = f._searchIndex ? f._searchIndex.includes(q) :
+          (f.customerName && f.customerName.toLowerCase().includes(q)) ||
+          (f.notes && f.notes.toLowerCase().includes(q)) ||
+          (f.phone && f.phone.includes(q)) ||
+          (f.inquiryNo && f.inquiryNo.toLowerCase().includes(q)) ||
+          (f.assignedTo && f.assignedTo.toLowerCase().includes(q));
+        if (!match) continue;
+      }
+
+      // Followup Type Filter (normalized case-insensitively with UI fallback)
+      if (typeFilter !== 'all') {
+        const rowType = String(f.followupType || 'Telephonic').trim().toLowerCase();
+        if (rowType !== typeFilter) continue;
+      }
+
+      // Executive Filter
+      if (execFilter !== 'all' && !matchExecutiveFilter(f, selectedExecutive, employees)) continue;
+
+      // Lead Status Filter (identical resolver used by table badges)
+      if (statusFilter !== 'all') {
+        const resolvedBucket = f._resolvedLeadBucket || resolveFollowupLeadStatus(f);
+        if (resolvedBucket !== statusFilter) continue;
+      }
+
+      baseFiltered.push(f);
+
       const isClosedItem = typeof f._isClosed === 'boolean' ? f._isClosed : isFollowupClosed(f);
 
       allCount++;
@@ -912,55 +975,17 @@ export default function FollowupsPage() {
         else if (f.nextFollowupDate > todayStr) upcomingCount++;
       }
 
-      // Tab Filter fast exit
+      // Tab Filter
       if (activeTab === 'today' && (f.nextFollowupDate !== todayStr || isClosedItem)) continue;
       if (activeTab === 'missed' && (f.nextFollowupDate >= todayStr || isClosedItem)) continue;
       if (activeTab === 'upcoming' && (f.nextFollowupDate <= todayStr || isClosedItem)) continue;
       if (activeTab === 'closed' && !isClosedItem) continue;
 
-      // Search Filter fast exit
-      if (q) {
-        const match = f._searchIndex ? f._searchIndex.includes(q) :
-          (f.customerName && f.customerName.toLowerCase().includes(q)) ||
-          (f.notes && f.notes.toLowerCase().includes(q)) ||
-          (f.phone && f.phone.includes(q)) ||
-          (f.inquiryNo && f.inquiryNo.toLowerCase().includes(q)) ||
-          (f.assignedTo && f.assignedTo.toLowerCase().includes(q));
-        if (!match) continue;
-      }
-
-      // Type Filter fast exit
-      if (typeFilter !== 'all' && f.followupType !== typeFilter) continue;
-
-      // Executive Filter fast exit
-      if (execFilter !== 'all' && !matchExecutiveFilter(f, selectedExecutive, employees)) continue;
-
-      // Lead Status Filter fast exit
-      if (statusFilter !== 'all') {
-        const rawLeadStatus = String(
-          f.leadStatus ||
-          (f.history && f.history[0] && f.history[0].leadStatus) ||
-          (f.status === 'Active' ? 'Warm' : f.status) ||
-          ''
-        ).toLowerCase();
-
-        if (statusFilter === 'hot') {
-          if (!rawLeadStatus.includes('hot')) continue;
-        } else if (statusFilter === 'warm') {
-          if (!rawLeadStatus.includes('warm') && !rawLeadStatus.includes('process') && !rawLeadStatus.includes('active')) continue;
-        } else if (statusFilter === 'prospect') {
-          if (!rawLeadStatus.includes('prospect')) continue;
-        } else if (statusFilter === 'cold') {
-          if (!rawLeadStatus.includes('cold')) continue;
-        } else {
-          if (!rawLeadStatus.includes(statusFilter)) continue;
-        }
-      }
-
       filtered.push(f);
     }
 
     return {
+      baseFilteredFollowups: baseFiltered,
       counts: {
         all: allCount,
         today: todayCount,
@@ -970,7 +995,61 @@ export default function FollowupsPage() {
       },
       filteredFollowups: filtered
     };
-  }, [followups, searchDeferred, activeTab, selectedType, selectedExecutive, selectedStatusFilter, todayStr, isFollowupClosed]);
+  }, [followups, employees, searchDeferred, activeTab, selectedType, selectedExecutive, selectedStatusFilter, todayStr, isFollowupClosed]);
+
+  // Set of dates that have matching follow-ups scheduled (respects dropdown & search filters)
+  const scheduledDatesSet = useMemo(() => {
+    const dates = new Set();
+    const includeClosedDates = selectedStatusFilter !== 'all' || activeTab === 'closed';
+    for (let i = 0; i < baseFilteredFollowups.length; i++) {
+      const f = baseFilteredFollowups[i];
+      if (includeClosedDates || f.status === 'Active') {
+        const d = f.nextFollowupDate && f.nextFollowupDate !== '—' ? f.nextFollowupDate : f.followupDate;
+        if (d && d !== '—') {
+          dates.add(d);
+        }
+      }
+    }
+    return dates;
+  }, [baseFilteredFollowups, selectedStatusFilter, activeTab]);
+
+  const selectedDateFollowups = useMemo(() => {
+    if (!selectedDateStr) return [];
+    const res = [];
+    for (let i = 0; i < baseFilteredFollowups.length; i++) {
+      const f = baseFilteredFollowups[i];
+      if (f.nextFollowupDate === selectedDateStr || f.followupDate === selectedDateStr) {
+        res.push(f);
+      }
+    }
+    return res;
+  }, [baseFilteredFollowups, selectedDateStr]);
+
+  const formatSelectedDateHeader = (dateStr) => {
+    if (!dateStr) return '';
+    const d = new Date(dateStr + 'T00:00:00');
+    if (isNaN(d.getTime())) return dateStr;
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return `${days[d.getDay()]}, ${d.getDate()} ${months[d.getMonth()]}, ${d.getFullYear()}`;
+  };
+
+  const handleStatusFilterChange = useCallback((nextVal) => {
+    setSelectedStatusFilter(nextVal);
+    const low = String(nextVal || '').toLowerCase().trim();
+    if ((low === 'deal done' || low === 'cold' || low === 'deal cancelled') && ['today', 'missed', 'upcoming'].includes(activeTab)) {
+      setActiveTab('all');
+    } else if (['hot', 'warm', 'prospect'].includes(low) && activeTab === 'closed') {
+      setActiveTab('all');
+    }
+  }, [activeTab]);
+
+  const hasActiveFilters = Boolean(
+    selectedType !== 'all' ||
+    selectedExecutive !== 'all' ||
+    selectedStatusFilter !== 'all' ||
+    (search && search.trim() !== '')
+  );
 
   // Reset page index whenever filter conditions change
   useEffect(() => {
@@ -1350,8 +1429,28 @@ export default function FollowupsPage() {
 
                   <CustomBarStatusFilter
                     value={selectedStatusFilter}
-                    onChange={setSelectedStatusFilter}
+                    onChange={handleStatusFilterChange}
                   />
+
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      className="p-pill-light"
+                      style={{
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        color: '#E11D48',
+                        borderColor: '#FECDD3',
+                        background: '#FFF1F2'
+                      }}
+                      title="Reset all active filters"
+                    >
+                      <RotateCcw size={12} /> Reset Filters
+                    </button>
+                  )}
                 </div>
 
                 <div className="fup-subrow-right">
@@ -1564,10 +1663,9 @@ export default function FollowupsPage() {
                           <Phone size={11} /> {item.followupType || 'Telephonic'}
                         </span>
                         {(() => {
-                          const rStatus = String(item.status || '').toLowerCase();
-                          const rLead = String(item.leadStatus || '').toLowerCase();
-                          const isWonItem = rLead === 'deal done' || rLead === 'won' || rStatus === 'won' || /deal\s*(closed|done|won)/i.test(item.notes || '');
-                          const isLostItem = rLead === 'deal cancelled' || rLead === 'lost' || rStatus === 'lost' || /deal\s*(cancelled|lost)/i.test(item.notes || '');
+                          const itemBucket = item._resolvedLeadBucket || resolveFollowupLeadStatus(item);
+                          const isWonItem = itemBucket === 'deal done';
+                          const isLostItem = itemBucket === 'deal cancelled';
                           if (isWonItem) {
                             return <span className="status-badge-won"><CheckCircle2 size={11} /> Won</span>;
                           }
@@ -1821,6 +1919,7 @@ export default function FollowupsPage() {
 
       {/* --- ADD CUSTOMER LEAD MODAL --- */}
       <LeadCustomerModal
+        key={showAddLeadModal ? 'fup-create-open' : 'fup-create-closed'}
         isOpen={showAddLeadModal}
         onClose={() => setShowAddLeadModal(false)}
         onSubmit={handleAddLeadSubmit}

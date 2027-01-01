@@ -1272,6 +1272,7 @@ export default function LedgerPage() {
 
       {/* DEAL DONE CLIENT CREATION MODAL */}
       <LeadCustomerModal
+        key={showAddDealDoneModal ? 'ledger-deal-open' : 'ledger-deal-closed'}
         isOpen={showAddDealDoneModal}
         onClose={() => setShowAddDealDoneModal(false)}
         onSubmit={handleCreateDealDoneCustomer}

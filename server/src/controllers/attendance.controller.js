@@ -1168,20 +1168,30 @@ exports.testDeviceConnection = async (req, res) => {
       });
     }
 
-    // Cloud Connector Mode: check connector heartbeat freshness
+    // Cloud Connector Mode: check connector heartbeat freshness & K45 LAN reachability
     const dev = await BiometricDevice.findOne({ companyKey, deviceId: 'k45-main' }).lean();
     const hbAgeMs = dev?.lastHeartbeatAt ? (Date.now() - new Date(dev.lastHeartbeatAt).getTime()) : Infinity;
-    const isFresh = hbAgeMs < 3 * 60 * 1000;
+    const isFresh = hbAgeMs < 4 * 60 * 1000;
+    const isHardwareOnline = isFresh && dev?.status !== 'offline' && dev?.status !== 'error';
+    const lastSeenLabel = dev?.lastHeartbeatAt
+      ? (hbAgeMs < 60000
+          ? `${Math.max(1, Math.round(hbAgeMs / 1000))}s ago`
+          : `${Math.round(hbAgeMs / 60000)}m ago`)
+      : 'never';
+
+    const statusMessage = isHardwareOnline
+      ? `Office biometric connector & K45 device are online (last heartbeat ${lastSeenLabel}).`
+      : isFresh
+        ? `Office PC connector is running (heartbeat ${lastSeenLabel}), but cannot reach the K45 machine (${process.env.K45_IP || '192.168.1.70'}:4370). Check that the PC is on the office LAN/Wi-Fi and the K45 machine is powered on.`
+        : `Office biometric connector is currently offline (last seen ${lastSeenLabel}). Ensure the Office PC is powered on and connected to the internet.`;
 
     return res.status(200).json({
-      success: isFresh,
+      success: isHardwareOnline,
       mode: 'connector',
       status: dev?.status || 'unknown',
       lastHeartbeatAt: dev?.lastHeartbeatAt || null,
       lastSyncAt: dev?.lastSyncAt || null,
-      message: isFresh
-        ? `Office LAN connector is online (heartbeat ${Math.round(hbAgeMs / 1000)}s ago).`
-        : 'Office LAN connector has not reported recently. Verify the office PC biometric-connector daemon is running.'
+      message: statusMessage
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

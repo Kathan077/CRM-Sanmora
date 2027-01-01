@@ -931,6 +931,7 @@ export default function DashboardPage() {
       {/* --- ADD NEW LEAD MODAL --- */}
       {showLeadModal && (
         <LeadCustomerModal
+          key="dash-create-lead"
           isOpen={showLeadModal}
           onClose={() => setShowLeadModal(false)}
           onSubmit={handleLeadSubmitFromModal}

@@ -80,24 +80,28 @@ export default function SelectWithOther({
     return '';
   });
 
-  // Sync external value changes when switching records (respect modeLockedRef)
+  // Sync external value changes cleanly across Edit records while avoiding snap-back while user types custom text
   useEffect(() => {
-    if (modeLockedRef.current) return;
+    const isTypingCustom = isOther && inputRef.current && document.activeElement === inputRef.current;
+    if (isTypingCustom) return;
 
     if (value === otherValue || value === 'Other' || value === '__OTHER__') {
       modeLockedRef.current = true;
       setIsOther(true);
-    } else if (value && !isPredefined) {
-      modeLockedRef.current = true;
-      setIsOther(true);
-      if (document.activeElement !== inputRef.current) {
-        setCustomVal(value);
-      }
-    } else if (isPredefined) {
+    } else if (!value || String(value).trim() === '') {
+      modeLockedRef.current = false;
       setIsOther(false);
       setCustomVal('');
+    } else if (isPredefined) {
+      modeLockedRef.current = false;
+      setIsOther(false);
+      setCustomVal('');
+    } else {
+      modeLockedRef.current = true;
+      setIsOther(true);
+      setCustomVal(String(value));
     }
-  }, [value, isPredefined, otherValue]);
+  }, [value, isPredefined, otherValue, isOther]);
 
   // Focus custom input when entering "Other" mode
   useEffect(() => {
